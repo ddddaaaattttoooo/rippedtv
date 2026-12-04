@@ -1,0 +1,10 @@
+/.esphome/
+/venv/
+/secrets.yaml
+/stock-backup.bin
+/stock-assets/
+/.unslop-anything/
+*.bak-*
+*.log
+astronaut.gif
+/preview/*.raw
