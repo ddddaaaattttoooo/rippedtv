@@ -60,7 +60,7 @@ function slider(name, label, min, max, step) {
 function render() {
   document.head.innerHTML = `<meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>SmallTV</title><style>${css}</style>`;
   document.body.innerHTML = `<main>
-  <header><h1>SmallTV</h1><a class=btn href="/gallery">Gallery</a></header>
+  <header><h1><a href="https://github.com/ddddaaaattttoooo/rippedtv" style="color:inherit;text-decoration:none">rippedtv</a> <small id=fwVer style="font-size:13px;color:#7c7c84;font-weight:500"></small></h1><a class=btn href="/gallery">Gallery</a></header>
   <section class=card id=upd style="display:none"><div class=row><span><b id=updTitle></b><small id=updNote></small></span>
     <button id=updGo>Install</button></div></section>
 
@@ -107,7 +107,6 @@ function render() {
     <label class=row style="gap:12px"><span>City</span><input type=text id=city maxlength=24 style="flex:1" placeholder="e.g. Tbilisi"><button id=citySave>Set</button></label>
     <p class=hint>Weather and clock time follow this city. Found: <span id=place class=ok>-</span></p>
     ${sw("Fahrenheit", "Temperature in °F")}${sw("Miles per hour", "Wind in mph")}</section>
-  <p class=hint style="text-align:center">Firmware <span id=fwVer>-</span> · <a href="https://github.com/ddddaaaattttoooo/rippedtv" style="color:inherit">rippedtv</a></p>
   </main>`;
 
   document.querySelectorAll("[data-hour]").forEach((s) => {
