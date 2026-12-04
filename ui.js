@@ -59,6 +59,8 @@ function render() {
   document.head.innerHTML = `<meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>SmallTV</title><style>${css}</style>`;
   document.body.innerHTML = `<main>
   <header><h1>SmallTV</h1><a class=btn href="/gallery">Gallery</a></header>
+  <section class=card id=upd style="display:none"><div class=row><span><b id=updTitle></b><small id=updNote></small></span>
+    <button id=updGo>Install</button></div></section>
 
   <section class=card><h2>Clock face <span id=faceNow style="color:#fff;text-transform:none;letter-spacing:0"></span></h2><div class=faces>${FACES.map(([n, d], i) =>
     `<div class=face data-face="${n}"><img class=pv src="/gallery/pv?i=${i}" alt="" loading=lazy><b>${n}</b>${d}</div>`).join("")}</div>
@@ -99,6 +101,7 @@ function render() {
     <label class=row style="gap:12px"><span>City</span><input type=text id=city maxlength=24 style="flex:1" placeholder="e.g. Tbilisi"><button id=citySave>Set</button></label>
     <p class=hint>Weather and clock time follow this city. Found: <span id=place class=ok>-</span></p>
     ${sw("Fahrenheit", "Temperature in °F")}${sw("Miles per hour", "Wind in mph")}</section>
+  <p class=hint style="text-align:center">Firmware <span id=fwVer>-</span> · <a href="https://github.com/ddddaaaattttoooo/rippedtv" style="color:inherit">rippedtv</a></p>
   </main>`;
 
   document.querySelectorAll("[data-hour]").forEach((s) => {
@@ -116,6 +119,11 @@ function render() {
   document.querySelectorAll("[data-face]").forEach((f) => (f.onclick = () => post("select", "Clock face", "set", { option: f.dataset.face })));
   $("#pomoGo").onclick = () => post("button", "Pomodoro start or pause", "press");
   $("#pomoReset").onclick = () => post("button", "Pomodoro reset", "press");
+  $("#updGo").onclick = () => {
+    post("update", "Firmware", "install");
+    $("#updGo").disabled = true;
+    $("#updNote").textContent = "Downloading. The screen shows progress, then restarts. Reload this page in a minute.";
+  };
   $("#citySave").onclick = () => setText("City (weather + time)", $("#city").value.trim());
 
   // countdown
@@ -179,6 +187,13 @@ function update(id) {
     if (i && document.activeElement !== i) i.value = st;
   } else if (dom === "text_sensor" && name === "Weather location") {
     $("#place").textContent = st || "-";
+  } else if (dom === "update") {
+    const d = S[id], avail = st === "UPDATE AVAILABLE", busy = st === "INSTALLING";
+    if (d.current_version) $("#fwVer").textContent = "v" + d.current_version;
+    $("#upd").style.display = avail || busy ? "" : "none";
+    if (avail || busy) $("#updTitle").textContent = `Update to v${d.value}`;
+    if (avail) $("#updNote").textContent = d.summary || "A new version is on GitHub.";
+    if (busy) { $("#updGo").disabled = true; $("#updNote").textContent = "Installing… don't unplug the screen."; }
   } else if (dom === "datetime") {
     if (/^\d{4}-\d\d-\d\d/.test(st) && document.activeElement !== $("#cdDate")) $("#cdDate").value = st.slice(0, 10);
   }
@@ -190,7 +205,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const es = new EventSource("/events");
   es.addEventListener("state", (e) => {
     const d = JSON.parse(e.data);
-    S[d.id] = d;
+    S[d.id] = Object.assign(S[d.id] || {}, d);  // state events drop the detail fields
     update(d.id);
   });
 });

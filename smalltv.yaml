@@ -7,6 +7,7 @@
 
 esphome:
   name: smalltv
+  project: { name: "rippedtv.smalltv", version: "1.0.0" }  # bump for each GitHub release
   includes: [gallery.h, gallery_page.h, previews.h]
 
 esp32:
@@ -18,10 +19,28 @@ esp32:
     sdkconfig_options:
       CONFIG_XTAL_FREQ_26: y  # SmallTV C2 board has a 26MHz crystal, not the 40MHz default
 
+# personal {  (make_release.py drops everything between these markers: GitHub builds carry no WiFi or OTA password)
+substitutions:
+  wifi_ssid: !secret wifi_ssid
+  wifi_password: !secret wifi_password
+# } personal
+
 wifi:
-  ssid: !secret wifi_ssid
-  password: !secret wifi_password
+  # personal {
+  ssid: ${wifi_ssid}
+  password: ${wifi_password}
+  # } personal
   on_connect:
+    # personal {
+    - lambda: |-
+        // copy this WiFi into the slot builds without a compiled-in network read (the GitHub releases),
+        // so installing a release from the settings page doesn't drop the screen off WiFi
+        wifi::SavedWifiSettings s{}, old{};
+        strncpy(s.ssid, "${wifi_ssid}", sizeof(s.ssid) - 1);
+        strncpy(s.password, "${wifi_password}", sizeof(s.password) - 1);
+        auto pref = global_preferences->make_preference<wifi::SavedWifiSettings>(88491487UL, true);  // wifi_component.cpp
+        if (!pref.load(&old) || memcmp(&old, &s, sizeof(s))) { pref.save(&s); global_preferences->sync(); }
+    # } personal
     - lambda: gallery::setup(id(screen));  # once; the web server is up by now
     - lambda: |-
         static bool shown = false;  // only after boot, not on every reconnect
@@ -37,7 +56,25 @@ logger:
 
 ota:
   - platform: esphome
+    # personal {
     password: !secret ota_password
+    # } personal
+  - platform: http_request  # installs GitHub releases from the settings page
+    on_begin: { lambda: id(ota_pct) = 0; }
+    on_progress:
+      - lambda: |-
+          // the download blocks the main loop, so redraw the progress screen by hand every 5%
+          if ((int) x >= id(ota_pct) + 5) { id(ota_pct) = (int) x; id(screen).update(); }
+    on_error: { lambda: id(ota_pct) = -1; }
+
+update:
+  - platform: http_request
+    id: fw_update
+    name: "Firmware"
+    source: https://github.com/ddddaaaattttoooo/rippedtv/releases/latest/download/manifest.json
+    update_interval: 6h
+    on_update_available:
+      - lambda: id(upd_until) = millis() + 15000;  # tell the screen for 15 s
 
 web_server:
   port: 80
@@ -51,9 +88,11 @@ time:
     timezone: Asia/Tbilisi  # replaced at runtime by the city's offset (fetch_weather)
 
 http_request:
-  verify_ssl: false
+  verify_ssl: true  # firmware comes from GitHub over HTTPS; weather stays plain HTTP
 
 globals:
+  - { id: ota_pct, type: int, initial_value: "-1" }       # firmware download progress, -1 = not updating
+  - { id: upd_until, type: uint32_t, initial_value: "0" }  # show "update available" until this millis()
   - { id: ip_until, type: uint32_t, initial_value: "0" }  # show the IP screen until this millis()
   - { id: temp_c, type: float, initial_value: "NAN" }
   - { id: wind_kmh, type: float, initial_value: "NAN" }
@@ -287,11 +326,27 @@ display:
         it.print(120, 215, id(small), id(grey), TextAlign::CENTER, "if no page pops up");
         return;
       }
-      if (!gallery::is_snap(it) && millis() < id(ip_until)) {  // just connected: show where the settings page is
+      if (id(ota_pct) >= 0) {  // installing an update
+        it.print(120, 60, id(mid), id(white), TextAlign::CENTER, "Updating");
+        it.printf(120, 110, id(huge), id(yellow), TextAlign::CENTER, "%d", id(ota_pct));
+        it.filled_rectangle(30, 150, 180, 6, id(dim));
+        it.filled_rectangle(30, 150, 180 * id(ota_pct) / 100, 6, id(yellow));
+        it.print(120, 190, id(small), id(grey), TextAlign::CENTER, "don't unplug");
+        return;
+      }
+      // wifi-only {  (preview/make_preview.py cuts this part out)
+      if (!gallery::is_snap(it) && (millis() < id(ip_until) || millis() < id(upd_until))) {
         char ssid[wifi::SSID_BUFFER_SIZE], ip[network::IP_ADDRESS_BUFFER_SIZE] = "";
         wifi::global_wifi_component->wifi_ssid_to(ssid);
         for (auto &a : wifi::global_wifi_component->get_ip_addresses())
           if (a.is_set() && a.is_ip4()) { a.str_to(ip); break; }
+        if (millis() >= id(ip_until)) {  // a new release was found
+          it.print(120, 55, id(mid), id(yellow), TextAlign::CENTER, "Update ready");
+          it.printf(120, 95, id(small), id(grey), TextAlign::CENTER, "version %s", id(fw_update).update_info.latest_version.c_str());
+          it.print(120, 135, id(small), id(grey), TextAlign::CENTER, "Install it at");
+          it.print(120, 165, id(mid), id(white), TextAlign::CENTER, ip);
+          return;
+        }
         it.print(120, 55, id(mid), id(green), TextAlign::CENTER, "Connected");
         it.printf(120, 95, id(small), id(grey), TextAlign::CENTER, "WiFi: %s", ssid);
         it.print(120, 135, id(small), id(grey), TextAlign::CENTER, "Settings at");
@@ -299,6 +354,7 @@ display:
         it.print(120, 205, id(small), id(grey), TextAlign::CENTER, "in your browser");
         return;
       }
+      // } wifi-only
       auto cd_next = [&](ESPTime &now) -> int {
         int target = id(cd_epoch);
         if (id(sw_cd_yearly).state && now.is_valid() && target > 0) {

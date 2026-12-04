@@ -8,3 +8,5 @@
 *.log
 astronaut.gif
 /preview/*.raw
+/release.yaml
+/release/
