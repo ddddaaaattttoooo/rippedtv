@@ -5,8 +5,11 @@
 **Custom firmware for the GeekMagic SmallTV (ESP32-C2).**<br>
 18 clock faces, 11 screens, your own GIFs. No app, no cloud, no account.
 
-[![Download](https://img.shields.io/badge/Download-latest%20release-ffffff?style=for-the-badge&labelColor=17171a)](https://github.com/ddddaaaattttoooo/rippedtv/releases/latest)
-[![Install guide](https://img.shields.io/badge/Install-5%20minutes-4cd964?style=for-the-badge&labelColor=17171a)](#install)
+<p align="center">
+  <a href="https://gitlab.com/ddddaaaattttoooo/rippedtv/-/releases/permalink/latest"><img alt="Download rippedtv on GitLab" src="https://img.shields.io/badge/Download-on%20GitLab-2f6f78?style=for-the-badge&logo=gitlab&logoColor=white" /></a>
+  <a href="https://ko-fi.com/ddddaaaattttoooo"><img src="https://img.shields.io/badge/Support-on%20Ko--fi-FF5E5B?style=for-the-badge&logo=kofi&logoColor=white" alt="Support rippedtv on Ko-fi"></a>
+  <a href="https://discord.gg/gr4uwUyYTG"><img alt="Join the Discord" src="https://img.shields.io/badge/Join-on%20Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" /></a>
+</p>
 
 [![Release](https://img.shields.io/github/v/release/ddddaaaattttoooo/rippedtv?style=flat-square&labelColor=17171a&color=ffc21a)](https://github.com/ddddaaaattttoooo/rippedtv/releases)
 [![Downloads](https://img.shields.io/github/downloads/ddddaaaattttoooo/rippedtv/total?style=flat-square&labelColor=17171a&color=3da9ff)](https://github.com/ddddaaaattttoooo/rippedtv/releases)
@@ -42,7 +45,7 @@ Also: **GIFs & photos** from your browser, a **countdown** to any date, and **de
 
 You need a computer with Python 3 and a **USB data cable** for the SmallTV.
 
-**1. Download** `smalltv.factory.bin` from the [latest release](https://github.com/ddddaaaattttoooo/rippedtv/releases/latest).
+**1. Download** `smalltv.factory.bin` from the [latest release](https://gitlab.com/ddddaaaattttoooo/rippedtv/-/releases/permalink/latest).
 
 **2. Install esptool**
 ```sh
