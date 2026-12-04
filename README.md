@@ -1,61 +1,89 @@
-# SmallTV custom firmware
+<div align="center">
 
-Standalone ESPHome firmware for the **GeekMagic SmallTV (ESP32-C2 version)**, the small 240x240 desktop screen. Once it's flashed it works on its own, with no app, cloud, or Home Assistant needed.
+# rippedtv
 
-- 13 clock faces (Stock, Analog, Flip, Matrix, Moon, Pomodoro and more)
-- Weather for any city, with a 3-day forecast (Open-Meteo, no API key), in °C or °F and km/h or mph
-- Gallery for your own GIFs and photos, uploaded from the browser
-- Countdown page, night mode, brightness
-- Settings on the device's own web page
-- Updates from this repo's Releases with one click on that page
+**Custom firmware for the GeekMagic SmallTV (ESP32-C2).**<br>
+18 clock faces, 11 screens, your own GIFs. No app, no cloud, no account.
 
-## Install (easy way)
+[![Download](https://img.shields.io/badge/Download-latest%20release-ffffff?style=for-the-badge&labelColor=17171a)](https://github.com/ddddaaaattttoooo/rippedtv/releases/latest)
+[![Install guide](https://img.shields.io/badge/Install-5%20minutes-4cd964?style=for-the-badge&labelColor=17171a)](#install)
 
-You need a computer with Python 3 and a USB data cable for the SmallTV.
+[![Release](https://img.shields.io/github/v/release/ddddaaaattttoooo/rippedtv?style=flat-square&labelColor=17171a&color=ffc21a)](https://github.com/ddddaaaattttoooo/rippedtv/releases)
+[![Downloads](https://img.shields.io/github/downloads/ddddaaaattttoooo/rippedtv/total?style=flat-square&labelColor=17171a&color=3da9ff)](https://github.com/ddddaaaattttoooo/rippedtv/releases)
+[![License](https://img.shields.io/github/license/ddddaaaattttoooo/rippedtv?style=flat-square&labelColor=17171a&color=8a8a8a)](LICENSE)
+[![ESPHome](https://img.shields.io/badge/built%20with-ESPHome-8a8a8a?style=flat-square&labelColor=17171a)](https://esphome.io)
 
-1. Download `smalltv.factory.bin` from the latest [release](https://github.com/ddddaaaattttoooo/rippedtv/releases/latest).
-2. Install esptool:
-   ```sh
-   pip install esptool
-   ```
-3. Plug in the SmallTV. It shows up as a serial port, usually `/dev/ttyUSB0` on Linux or `COM3` on Windows.
-4. **Back up the stock firmware first**, so you can always go back:
-   ```sh
-   esptool --port /dev/ttyUSB0 read-flash 0 0x400000 stock-backup.bin
-   ```
-5. Flash:
-   ```sh
-   esptool --port /dev/ttyUSB0 write-flash 0 smalltv.factory.bin
-   ```
-6. The screen says **WiFi setup**. On your phone, join the **SmallTV Setup** hotspot and pick your Wi-Fi. If no page pops up, open `192.168.4.1`.
+</div>
 
-After it connects, the screen shows its IP for 10 seconds. Open that IP in a browser to get the settings.
+## Clock faces
 
-## Setup
+<p align="center"><img src="docs/faces.png" alt="All 18 clock faces" width="100%"></p>
 
-- Enter your city to get the right weather and time. Switch to °F or mph in the same section.
-- Upload GIFs and photos at `http://<SmallTV IP>/gallery`.
-- If the device can't reach your Wi-Fi for 1 minute, it opens the **SmallTV Setup** hotspot again.
-- If the page won't load, turn off "AP/SSID isolation" on your router.
+## Screens
+
+The screen cycles through the ones you turn on. Pick them on its settings page.
+
+<p align="center"><img src="docs/screens.png" alt="Weather, rain, air quality, calendar, progress, weekend, fact and word of the day" width="100%"></p>
+
+Also: **GIFs & photos** from your browser, a **countdown** to any date, and **device info**.
+
+## Features
+
+|   |   |
+|---|---|
+| 🕰️ **18 faces** | Nixie tubes, Tetris, an hourglass, a plant that sleeps at night, planets, split-flap and more |
+| 🌦️ **Weather** | Any city, 3-day forecast, rain in the next 2 hours, air quality. °C or °F, km/h or mph |
+| 🖼️ **Gallery** | Drop GIFs and photos on its web page. They're stored on the device |
+| ⚙️ **Settings page** | Open the screen's IP in a browser. Nothing to install |
+| ⬆️ **One-click updates** | It checks this repo for new releases. Press **Install** on the settings page |
+| 🔒 **Standalone** | No account, no cloud. It only talks to Open-Meteo (weather) and GitHub (updates) |
+
+## Install
+
+You need a computer with Python 3 and a **USB data cable** for the SmallTV.
+
+**1. Download** `smalltv.factory.bin` from the [latest release](https://github.com/ddddaaaattttoooo/rippedtv/releases/latest).
+
+**2. Install esptool**
+```sh
+pip install esptool
+```
+
+**3. Plug in the SmallTV.** It shows up as a serial port: usually `/dev/ttyUSB0` on Linux, `COM3` on Windows.
+
+**4. Back up the stock firmware**, so you can always go back:
+```sh
+esptool --port /dev/ttyUSB0 read-flash 0 0x400000 stock-backup.bin
+```
+
+**5. Flash**
+```sh
+esptool --port /dev/ttyUSB0 write-flash 0 smalltv.factory.bin
+```
+
+**6. Connect it to Wi-Fi.** The screen says **WiFi setup**. On your phone, join the **SmallTV Setup** hotspot and pick your network. If no page pops up, open `192.168.4.1`.
+
+Once it's online, the screen shows its IP for 10 seconds. Open that IP in a browser for the settings.
+
+> [!TIP]
+> If the settings page won't load, turn off "AP isolation" or "SSID isolation" on your router.
 
 ## Updates
 
-The screen checks this repo for a new release every 6 hours. When there is one, the screen tells you for a few seconds and the settings page shows an **Install** button. The screen shows progress while it updates. Don't unplug it then.
+Every 6 hours the screen checks this repo for a new release. When there is one, the screen tells you and the settings page shows an **Install** button. Progress shows on the screen. Don't unplug it while it updates.
 
 ## Build it yourself
 
 ```sh
 git clone https://github.com/ddddaaaattttoooo/rippedtv smalltv && cd smalltv
-python3 -m venv venv
-venv/bin/pip install esphome
-cp secrets.example.yaml secrets.yaml   # your Wi-Fi and an OTA password
+python3 -m venv venv && venv/bin/pip install esphome
+cp secrets.example.yaml secrets.yaml                      # your Wi-Fi and an OTA password
 venv/bin/esphome run smalltv.yaml --device /dev/ttyUSB0   # first time, over USB
 venv/bin/esphome run smalltv.yaml --device <SmallTV IP>   # after that, over Wi-Fi
 ```
 
-Your own build remembers your Wi-Fi, so installing a release from the settings page later keeps it online.
-
-`make_release.py` builds the release files (no Wi-Fi or passwords inside). Bump `version` in `smalltv.yaml` first.
+Your own build remembers your Wi-Fi, so a release installed later from the settings page stays online.<br>
+`make_release.py` builds the release files, with no Wi-Fi or passwords inside. Bump `version` in `smalltv.yaml` first.
 
 ## Going back to stock
 
@@ -63,7 +91,8 @@ Your own build remembers your Wi-Fi, so installing a release from the settings p
 esptool --port /dev/ttyUSB0 write-flash 0 stock-backup.bin
 ```
 
-## Notes
+## Good to know
 
-- This firmware is for the **ESP32-C2** board only. The older ESP8266 SmallTV models won't work with it.
-- Anyone on your network can open the settings and gallery pages, and release builds take Wi-Fi updates without a password. There is no login.
+- Only for the **ESP32-C2** SmallTV. The older ESP8266 models won't work.
+- There's no login: anyone on your network can open the settings and gallery pages.
+- Weather and air quality come from [Open-Meteo](https://open-meteo.com) (free, no key).

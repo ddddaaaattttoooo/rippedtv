@@ -30,9 +30,11 @@ input[type=range]{width:160px;accent-color:#fff}
 const FACES = [
   ["Stock", "time, date, weather"], ["Picture", "your picture behind the time"],
   ["Analog", "watch hands, smooth seconds"], ["Words", "\"it is half past ten\""], ["Big", "huge digits only"],
-  ["Terminal", "green shell prompt"], ["Binary", "dots for HH MM SS"], ["Flip", "split-flap cards"],
+  ["Terminal", "green shell prompt"], ["Nixie", "glowing retro tubes"], ["Flip", "split-flap cards"],
   ["LED", "old alarm clock"], ["Matrix", "falling green code"], ["Spin", "your picture, slowly turning"],
   ["Moon", "tonight's moon, sunrise, sunset"], ["Pomodoro", "25 min focus timer"],
+  ["Sun arc", "the sun crossing the sky, daylight left"], ["Tetris", "blocks drop into the time"],
+  ["Hourglass", "sand runs through the hour"], ["Orbit", "planets circle the time"], ["Plant", "grows by day, sleeps at night"],
 ];
 
 const $ = (q) => document.querySelector(q);
@@ -78,6 +80,10 @@ function render() {
   <section class=card><h2>Screens</h2>
     ${sw("Show clock", "Clock")}${sw("Show weather", "Weather", "animated sky, temperature, wind")}
     ${sw("Show GIFs & photos", "Gallery", "your pictures, one per turn")}${sw("Show countdown", "Countdown", "set it up below")}
+    ${sw("Show air quality", "Air quality", "AQI, fine dust, UV, pollen")}${sw("Show rain soon", "Rain soon", "rain in the next 2 hours")}
+    ${sw("Show calendar", "Calendar", "this month, today marked")}${sw("Show year progress", "Progress", "day, week, month, year")}
+    ${sw("Show weekend countdown", "Weekend", "time until Friday evening")}${sw("Show fact of the day", "Fact of the day")}
+    ${sw("Show word of the day", "Word of the day")}${sw("Show device info", "Device info", "IP, Wi-Fi signal, uptime")}
     ${slider("Switch every (s)", "Next screen every", 2, 120, 1)}</section>
 
   <section class=card><h2>Countdown</h2>
@@ -91,7 +97,7 @@ function render() {
       <span><button class=ghost id=cdOff>Hide</button> <button id=cdSave>Save</button></span></div></section>
 
   <section class=card><h2>Display</h2>
-    ${slider("Brightness (%)", "Brightness", 5, 100, 5)}${sw("12-hour clock", "12-hour clock")}${sw("Show seconds", "Show seconds", "on every clock face")}
+    ${slider("Brightness (%)", "Brightness", 5, 100, 5)}${sw("12-hour clock", "12-hour clock")}${sw("Week starts Sunday", "Week starts on Sunday", "calendar and progress")}${sw("Show seconds", "Show seconds", "on every clock face")}
     ${sw("Night mode", "Night mode", "dimmer screen at night")}
     <div id=night>${slider("Night brightness (%, 0 = off)", "Night brightness", 0, 100, 5)}
       <div class=row><span>From / until</span><span><select data-hour="Night from (hour)"></select> –
