@@ -257,6 +257,8 @@ interval:
           condition: wifi.connected
           then:
             - script.execute: fetch_weather
+            - delay: 5s
+            - script.execute: fetch_air
   - interval: 1s
     then:
       - lambda: |-
