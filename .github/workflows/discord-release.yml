@@ -1,0 +1,29 @@
+name: Discord release notes
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to post (e.g. v1.0.0)
+        required: true
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Post release notes to Discord
+        env:
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.event.repository.name }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          [ -n "$DISCORD_WEBHOOK" ] || { echo "DISCORD_WEBHOOK secret not set"; exit 0; }
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json name,url,body > rel.json
+          # Discord embed descriptions max out at 4096 chars
+          jq --arg r "$REPO" --arg tag "$TAG" \
+            '{username:"Releases",embeds:[{title:(if .name=="" then "\($r) \($tag)" else .name end),url:.url,
+              description:(if .body=="" then "No release notes." else .body[0:4000] end),color:15158332,footer:{text:$r}}]}' rel.json \
+            | curl -fsS -H 'Content-Type: application/json' -d @- "$DISCORD_WEBHOOK"
