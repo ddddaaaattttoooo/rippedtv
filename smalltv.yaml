@@ -23,6 +23,9 @@ wifi:
   password: !secret wifi_password
   on_connect:
     - lambda: gallery::setup(id(screen));  # once; the web server is up by now
+    - lambda: |-
+        static bool shown = false;  // only after boot, not on every reconnect
+        if (!shown) { shown = true; id(ip_until) = millis() + 10000; }
     - script.execute: fetch_weather
   # no known WiFi for 1 min: opens hotspot "SmallTV Setup"; join it from a phone and pick the new network
   ap:
@@ -51,6 +54,7 @@ http_request:
   verify_ssl: false
 
 globals:
+  - { id: ip_until, type: uint32_t, initial_value: "0" }  # show the IP screen until this millis()
   - { id: temp_c, type: float, initial_value: "NAN" }
   - { id: wind_kmh, type: float, initial_value: "NAN" }
   - { id: humidity, type: int, initial_value: "-1" }
@@ -275,10 +279,24 @@ display:
       // previews for the settings page (gallery::send_snap) always draw the clock page
       int pg = gallery::is_snap(it) ? 0 : id(page);
       if (!gallery::is_snap(it) && wifi::global_wifi_component->is_ap_active()) {  // setup hotspot is open: say how to use it
-        it.print(120, 70, id(mid), id(white), TextAlign::CENTER, "WiFi setup");
-        it.print(120, 120, id(small), id(grey), TextAlign::CENTER, "On your phone, join");
-        it.print(120, 145, id(small), id(yellow), TextAlign::CENTER, "SmallTV Setup");
-        it.print(120, 170, id(small), id(grey), TextAlign::CENTER, "and pick your WiFi");
+        it.print(120, 40, id(mid), id(white), TextAlign::CENTER, "WiFi setup");
+        it.print(120, 85, id(small), id(grey), TextAlign::CENTER, "On your phone, join");
+        it.print(120, 110, id(small), id(yellow), TextAlign::CENTER, "SmallTV Setup");
+        it.print(120, 150, id(small), id(grey), TextAlign::CENTER, "then open");
+        it.print(120, 180, id(mid), id(white), TextAlign::CENTER, "192.168.4.1");
+        it.print(120, 215, id(small), id(grey), TextAlign::CENTER, "if no page pops up");
+        return;
+      }
+      if (!gallery::is_snap(it) && millis() < id(ip_until)) {  // just connected: show where the settings page is
+        char ssid[wifi::SSID_BUFFER_SIZE], ip[network::IP_ADDRESS_BUFFER_SIZE] = "";
+        wifi::global_wifi_component->wifi_ssid_to(ssid);
+        for (auto &a : wifi::global_wifi_component->get_ip_addresses())
+          if (a.is_set() && a.is_ip4()) { a.str_to(ip); break; }
+        it.print(120, 55, id(mid), id(green), TextAlign::CENTER, "Connected");
+        it.printf(120, 95, id(small), id(grey), TextAlign::CENTER, "WiFi: %s", ssid);
+        it.print(120, 135, id(small), id(grey), TextAlign::CENTER, "Settings at");
+        it.print(120, 165, id(mid), id(white), TextAlign::CENTER, ip);
+        it.print(120, 205, id(small), id(grey), TextAlign::CENTER, "in your browser");
         return;
       }
       auto cd_next = [&](ESPTime &now) -> int {
