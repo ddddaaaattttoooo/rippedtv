@@ -18,6 +18,14 @@ esp32:
     type: esp-idf
     sdkconfig_options:
       CONFIG_XTAL_FREQ_26: y  # SmallTV C2 board has a 26MHz crystal, not the 40MHz default
+      # HTTPS to GitHub on a chip with little RAM: allocate TLS buffers only while in use, small send buffer
+      CONFIG_MBEDTLS_DYNAMIC_BUFFER: y
+      CONFIG_MBEDTLS_DYNAMIC_FREE_CONFIG_DATA: y
+      CONFIG_MBEDTLS_ASYMMETRIC_CONTENT_LEN: y
+      CONFIG_MBEDTLS_SSL_OUT_CONTENT_LEN: "4096"
+      CONFIG_MBEDTLS_DYNAMIC_FREE_CA_CERT: y
+      CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM: "5"  # default 10 x 1.6KB; frees RAM for the TLS handshake
+      CONFIG_ESP_WIFI_RX_BA_WIN: "4"
 
 # personal {  (make_release.py drops everything between these markers: GitHub builds carry no WiFi or OTA password)
 substitutions:
@@ -46,6 +54,8 @@ wifi:
         static bool shown = false;  // only after boot, not on every reconnect
         if (!shown) { shown = true; id(ip_until) = millis() + 10000; }
     - script.execute: fetch_weather
+    - delay: 10s
+    - component.update: fw_update  # its own first check runs at boot, before WiFi is up
   # no known WiFi for 1 min: opens hotspot "SmallTV Setup"; join it from a phone and pick the new network
   ap:
     ssid: "SmallTV Setup"
@@ -55,10 +65,10 @@ captive_portal:
 logger:
 
 ota:
+  # personal {  (releases only take updates through the settings page, not from ESPHome tools on the network)
   - platform: esphome
-    # personal {
     password: !secret ota_password
-    # } personal
+  # } personal
   - platform: http_request  # installs GitHub releases from the settings page
     on_begin: { lambda: id(ota_pct) = 0; }
     on_progress:
@@ -88,6 +98,7 @@ time:
     timezone: Asia/Tbilisi  # replaced at runtime by the city's offset (fetch_weather)
 
 http_request:
+  buffer_size_tx: 2048  # GitHub download redirects point to ~1KB signed URLs; the request line must fit
   verify_ssl: true  # firmware comes from GitHub over HTTPS; weather stays plain HTTP
 
 globals:
@@ -974,6 +985,10 @@ text_sensor:
   - { platform: template, id: weather_place, name: "Weather location" }
 
 button:
+  - platform: template
+    name: "Check for updates"
+    on_press:
+      - component.update: fw_update
   - platform: template
     name: "Pomodoro start or pause"
     on_press:
