@@ -7,7 +7,7 @@
 
 esphome:
   name: smalltv
-  project: { name: "rippedtv.smalltv", version: "1.1.0" }  # bump for each GitHub release
+  project: { name: "rippedtv.smalltv", version: "1.1.1" }  # bump for each GitHub release
   includes: [gallery.h, gallery_page.h, previews.h, content.h]
 
 esp32:
