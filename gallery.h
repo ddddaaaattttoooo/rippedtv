@@ -88,6 +88,11 @@ static const uint8_t *row_px(const Entry &e, int f, int r, uint8_t *row) {
   if (!e.rle) return base + idx * e.w * 2;
   uint32_t o;
   memcpy(&o, base + idx * 4, 4);
+  uint32_t table = (uint32_t) e.frames * e.h * 4;
+  if (o < table || o >= e.size) {  // offset from the upload points outside this item's packed rows
+    memset(row, 0, e.w * 2);
+    return row;
+  }
   const uint8_t *p = base + o, *end = base + e.size;
   int x = 0;
   while (x < e.w && p < end) {
@@ -221,9 +226,11 @@ class Handler : public AsyncWebHandler {
         if (!isalnum((unsigned char) *c) && !strchr(" _.-", *c)) *c = '_';
       up_.size = total;
       up_.off = end_of_items();
-      size_t raw = (size_t) up_.w * up_.h * 2 * up_.frames, table = (size_t) up_.h * up_.frames * 4;
+      // 64-bit: w*h*2*frames can pass 4 GB with a huge frame count and wrap a 32-bit size_t
+      uint64_t raw = (uint64_t) up_.w * up_.h * 2 * up_.frames, table = (uint64_t) up_.h * up_.frames * 4;
       if (up_.w < 1 || up_.w > 240 || up_.h < 1 || up_.h > 240 || up_.frames < 1 ||
-          (up_.rle ? total < table || total > raw + table : total != raw) || up_.off + total > part->size)
+          (up_.rle ? total < table || total > raw + table : total != raw) ||
+          (uint64_t) up_.off + total > part->size)
         return;
       busy = true;
       erased_ = up_.off;

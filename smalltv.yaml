@@ -321,79 +321,62 @@ display:
                w <= 82 ? "Showers" : w <= 86 ? "Snow showers" : "Thunderstorm";
       };
 
-      // animated weather scene for Open-Meteo code w, centred on (cx, cy), k = scale (1 = ~120px wide)
-      auto scene = [&](int cx, int cy, float k, int w, bool day) {
+      // weather as a quiet animated backdrop for Open-Meteo code w (drawn first, text goes on top)
+      auto ambient = [&](int w, bool day) {
         int T = id(tick);
-        Color sun(0xFF, 0xC2, 0x1A), cloud(0xE6, 0xE6, 0xE6), dark(0x70, 0x74, 0x7C), rain(0x3D, 0xA9, 0xFF);
-        auto S = [&](float v) { return (int) (v * k); };
-        auto draw_sun = [&](int x, int y, float r) {
-          for (int i = 0; i < 8; i++) {  // slowly turning rays
-            float a = i * M_PI / 4 + T * 0.02f, ca = cosf(a), sa = sinf(a);
-            it.filled_triangle(x + ca * r * 1.25f - sa * r * 0.18f, y + sa * r * 1.25f + ca * r * 0.18f,
-                               x + ca * r * 1.25f + sa * r * 0.18f, y + sa * r * 1.25f - ca * r * 0.18f,
-                               x + ca * r * 1.7f, y + sa * r * 1.7f, sun);
-          }
-          it.filled_circle(x, y, (int) r, sun);
+        Color sun(0xFF, 0xC2, 0x1A), glow(0x33, 0x27, 0x05), cl1(0x24, 0x27, 0x2C), cl2(0x1A, 0x1C, 0x20),
+              drop(0x18, 0x4A, 0x70), flake(0x6A, 0x6A, 0x6A);
+        auto cloud = [&](int x, int y, int r, Color c) {  // flat-bottomed cloud, bottom edge at y + r
+          it.filled_circle(x - r, y + r / 3, r * 2 / 3, c);
+          it.filled_circle(x + r, y + r / 4, r * 3 / 4, c);
+          it.filled_circle(x, y, r, c);
+          it.filled_rectangle(x - r, y + r / 3, 2 * r, r - r / 3 + 1, c);
         };
-        auto draw_moon = [&](int x, int y, int r) {
-          it.filled_circle(x, y, r, Color(0xF2, 0xE6, 0xB0));
-          it.filled_circle(x + r / 2, y - r / 3, r, Color::BLACK);
-        };
-        auto draw_cloud = [&](int x, int y, float s2, Color c) {  // fluffy cloud from circles
-          auto Q = [&](float v) { return (int) (v * k * s2); };
-          it.filled_circle(x - Q(24), y + Q(6), Q(16), c);
-          it.filled_circle(x + Q(24), y + Q(6), Q(16), c);
-          it.filled_circle(x - Q(4), y - Q(8), Q(22), c);
-          it.filled_circle(x + Q(14), y - Q(2), Q(16), c);
-          it.filled_rectangle(x - Q(24), y + Q(6), Q(48), Q(16), c);
-        };
-        if (w == 0) {                                   // clear
-          if (day) draw_sun(cx, cy, S(26)); else draw_moon(cx, cy, S(28));
-        } else if (w <= 2) {                            // partly cloudy
-          if (day) draw_sun(cx - S(18), cy - S(14), S(20)); else draw_moon(cx - S(16), cy - S(14), S(20));
-          draw_cloud(cx + S(10) + (int) (sinf(T * 0.03f) * S(4)), cy + S(10), 0.85f, cloud);
-        } else if (w == 3) {                            // overcast: two drifting clouds
-          draw_cloud(cx - S(16) + (int) (sinf(T * 0.025f) * S(5)), cy - S(8), 0.75f, dark);
-          draw_cloud(cx + S(10) + (int) (sinf(T * 0.03f + 1) * S(5)), cy + S(8), 0.95f, cloud);
-        } else if (w <= 48) {                           // fog: sliding bars
-          draw_cloud(cx, cy - S(14), 0.8f, dark);
-          for (int i = 0; i < 3; i++) {
-            int off = (int) (sinf(T * 0.05f + i) * S(10));
-            it.filled_rectangle(cx - S(46) + off, cy + S(14) + i * S(10), S(92), S(4), Color(0x9A, 0x9A, 0x9A));
+        auto drift = [&](int speed, int phase) { return (T / speed + phase) % 360 - 60; };  // wraps across the screen
+        bool storm = w >= 95, rain = (w >= 51 && w <= 67) || (w >= 80 && w <= 82) || storm;
+        bool snow = (w >= 71 && w <= 77) || w == 85 || w == 86, fog = w >= 45 && w <= 48;
+        if (storm && T % 50 < 2) it.filled_rectangle(0, 0, 240, 150, Color(0x2A, 0x2A, 0x34));  // lightning flash
+        if (w <= 2) {
+          if (day) {  // sun peeking in from the right edge, slowly breathing
+            it.filled_circle(252, 76, 64 + (int) (3 * sinf(T * 0.05f)), glow);
+            it.filled_circle(252, 76, 52, sun);
+          } else {    // crescent moon and a few twinkling stars
+            static const uint8_t ST[6][2] = {{150, 40}, {226, 120}, {120, 70}, {200, 30}, {170, 140}, {104, 36}};
+            for (int i = 0; i < 6; i++)
+              if ((T / 7 + i * 3) % 9) it.filled_circle(ST[i][0], ST[i][1], 1, flake);
+            it.filled_circle(200, 76, 26, Color(0xF2, 0xE6, 0xB0));
+            it.filled_circle(212, 66, 24, Color::BLACK);
           }
-        } else if (w <= 67 || (w >= 80 && w <= 82)) {  // drizzle / rain / showers: falling drops
-          int drops = w >= 63 && w != 80 ? 9 : 5;
-          for (int i = 0; i < drops; i++) {
-            int x = cx - S(36) + i * S(72) / std::max(1, drops - 1);
-            int y = cy + S(14) + (T * 4 + i * 13) % S(40);
-            it.line(x, y, x - S(3), y + S(9), rain);
-            it.line(x + 1, y, x - S(3) + 1, y + S(9), rain);
-          }
-          draw_cloud(cx, cy - S(8), 1.0f, w >= 63 ? dark : cloud);
-        } else if (w <= 77 || w == 85 || w == 86) {     // snow: drifting flakes
-          for (int i = 0; i < 7; i++) {
-            int x = cx - S(36) + i * S(12) + (int) (sinf(T * 0.08f + i) * S(4));
-            int y = cy + S(14) + (T * 2 + i * 11) % S(42);
-            it.filled_circle(x, y, std::max(2, S(3)), Color::WHITE);
-          }
-          draw_cloud(cx, cy - S(8), 1.0f, cloud);
-        } else {                                        // thunderstorm: rain + flashing bolt
-          for (int i = 0; i < 6; i++) {
-            int x = cx - S(36) + i * S(14);
-            int y = cy + S(14) + (T * 5 + i * 9) % S(40);
-            it.line(x, y, x - S(3), y + S(9), rain);
-          }
-          if ((T / 4) % 6 < 2) {
-            Color bolt(0xFF, 0xE0, 0x40);
-            it.filled_triangle(cx + S(6), cy + S(4), cx - S(10), cy + S(30), cx + S(2), cy + S(28), bolt);
-            it.filled_triangle(cx + S(2), cy + S(22), cx + S(12), cy + S(22), cx - S(6), cy + S(50), bolt);
-          }
-          draw_cloud(cx, cy - S(8), 1.0f, dark);
+          if (w > 0) cloud(184 + (int) (6 * sinf(T * 0.02f)), 104, 22, cl1);
+        } else {
+          cloud(drift(4, 0), 46, 34, cl2);
+          cloud(drift(3, 190), 96, 26, cl1);
         }
+        if (fog)
+          for (int i = 0; i < 6; i++) {
+            int off = (int) (sinf(T * 0.03f + i) * 20);
+            it.filled_rectangle(-20 + off, 44 + i * 18, 280, 5, Color(0x26, 0x26, 0x26));
+          }
+        if (rain)
+          for (int i = 0, n = w >= 63 || storm ? 26 : 14; i < n; i++) {
+            int y = (T * 7 + i * 53) % 130 + 28, x = (i * 97) % 260 - y / 5;  // below the top line, above the bars
+            it.line(x, y, x - 3, y + 12, drop);
+          }
+        if (snow)
+          for (int i = 0; i < 22; i++) {
+            int y = (T * 2 + i * 41) % 124 + 30, x = (i * 61) % 240 + (int) (6 * sinf(T * 0.06f + i));
+            it.filled_circle(x, y, 1 + i % 2, flake);
+          }
       };
 
       // HH:MM in the chosen 12/24-hour style, used by several pages
       bool h12 = id(sw_12h).state;
+      // weather is fetched in °C and km/h; these convert for display when the user picks °F / mph
+      bool fahr = id(sw_fahr).state, mph = id(sw_mph).state;
+      auto tu = [&](float c) { return fahr ? c * 9 / 5 + 32 : c; };
+      auto wu = [&](float k) { return mph ? k * 0.621371f : k; };
+      const char *wunit = mph ? "mph" : "km/h";
+      char tunit = fahr ? 'F' : 'C';
       int hh = h12 ? (now.hour % 12 ? now.hour % 12 : 12) : now.hour;
       char hm[8];
       snprintf(hm, sizeof(hm), h12 ? "%d:%02d" : "%02d:%02d", hh, now.minute);
@@ -428,8 +411,8 @@ display:
           it.image(wx, 152, id(ic_thermo));
           it.image(wx, 196, id(ic_wind));
           if (!std::isnan(id(temp_c))) {
-            it.printf(wx + 32, 150, id(mid), id(white), TextAlign::TOP_LEFT, "%.0f°C", id(temp_c));
-            it.printf(wx + 32, 194, id(mid), id(white), TextAlign::TOP_LEFT, "%.0fkm/h", id(wind_kmh));
+            it.printf(wx + 32, 150, id(mid), id(white), TextAlign::TOP_LEFT, "%.0f°%c", tu(id(temp_c)), tunit);
+            it.printf(wx + 32, 194, id(mid), id(white), TextAlign::TOP_LEFT, "%.0f%s", wu(id(wind_kmh)), wunit);
           } else {
             it.print(wx + 32, 156, id(small), id(grey), TextAlign::TOP_LEFT, "no weather");
           }
@@ -518,8 +501,8 @@ display:
           else it.print(8, 52, id(mid), g, TextAlign::TOP_LEFT, hm);
           it.print(8, 100, id(small), dg, TextAlign::TOP_LEFT, "dato@smalltv:~$ weather");
           if (!std::isnan(id(temp_c))) {
-            it.printf(8, 122, id(small), id(white), TextAlign::TOP_LEFT, "%s %.0f°C", city_label.c_str(), id(temp_c));
-            it.printf(8, 144, id(small), id(white), TextAlign::TOP_LEFT, "%s, %.0fkm/h", wdesc(id(wcode)), id(wind_kmh));  // fits 240px
+            it.printf(8, 122, id(small), id(white), TextAlign::TOP_LEFT, "%s %.0f°%c", city_label.c_str(), tu(id(temp_c)), tunit);
+            it.printf(8, 144, id(small), id(white), TextAlign::TOP_LEFT, "%s, %.0f%s", wdesc(id(wcode)), wu(id(wind_kmh)), wunit);  // fits 240px
           } else {
             it.print(8, 122, id(small), id(white), TextAlign::TOP_LEFT, "no weather yet");
           }
@@ -749,27 +732,54 @@ display:
           if (secs) it.print(194, 220, id(small), id(grey), TextAlign::CENTER, "S");
         }
       } else if (pg == 1) {
-        // weather: sky + temperature on top, details, then the next 3 days
-        it.print(12, 8, id(small), id(grey), TextAlign::TOP_LEFT, city_label.c_str());
-        if (now.is_valid()) it.print(228, 8, id(small), id(grey), TextAlign::TOP_RIGHT, hm);
+        // weather: the sky as a backdrop, temperature as the hero, then today + 3 days as range bars
         if (!std::isnan(id(temp_c))) {
-          scene(64, 80, 0.85f, id(wcode), id(is_day));
-          it.printf(174, 66, id(huge), id(white), TextAlign::CENTER, "%.0f°", id(temp_c));
-          if (id(fc_ok))
-            it.printf(174, 104, id(small), id(grey), TextAlign::CENTER, "H%d° L%d°", id(fc)[1], id(fc)[2]);
-          it.print(120, 142, id(mid), id(white), TextAlign::CENTER, wdesc(id(wcode)));
-          it.printf(12, 160, id(small), id(grey), TextAlign::TOP_LEFT, "feels %.0f°", id(feels_c));
-          it.printf(228, 160, id(small), id(grey), TextAlign::TOP_RIGHT, "%.0fkm/h  %d%%", id(wind_kmh), id(humidity));
-          it.line(12, 184, 228, 184, id(dim));
-          for (int i = 1; i <= 3 && id(fc_ok); i++) {
-            int cx = 40 + (i - 1) * 80;
-            ESPTime d = ESPTime::from_epoch_local(now.timestamp + i * 86400);
-            it.strftime(cx, 188, id(small), id(grey), TextAlign::TOP_CENTER, "%a", d);
-            scene(cx - 16, 220, 0.26f, id(fc)[i * 3], true);
-            it.printf(cx + 6, 206, id(small), id(white), TextAlign::TOP_LEFT, "%d°", id(fc)[i * 3 + 1]);
-            it.printf(cx + 6, 222, id(small), id(grey), TextAlign::TOP_LEFT, "%d°", id(fc)[i * 3 + 2]);
+          ambient(id(wcode), id(is_day));
+          it.print(12, 8, id(small), id(grey), TextAlign::TOP_LEFT, city_label.c_str());
+          if (now.is_valid()) it.print(228, 8, id(small), id(grey), TextAlign::TOP_RIGHT, hm);
+          it.printf(8, 30, id(huge), id(white), TextAlign::TOP_LEFT, "%.0f°", tu(id(temp_c)));
+          it.print(12, 96, id(mid), id(white), TextAlign::TOP_LEFT, wdesc(id(wcode)));
+          it.printf(12, 128, id(small), id(grey), TextAlign::TOP_LEFT, "feels %.0f°  %.0f%s  %d%%",
+                    tu(id(feels_c)), wu(id(wind_kmh)), wunit, id(humidity));
+          if (id(fc_ok)) {
+            int lo = 99, hi = -99;  // one shared scale so the bars compare
+            for (int i = 0; i < 4; i++) { lo = std::min(lo, id(fc)[i * 3 + 2]); hi = std::max(hi, id(fc)[i * 3 + 1]); }
+            lo = std::min(lo, (int) floorf(id(temp_c))); hi = std::max(hi, (int) ceilf(id(temp_c)));
+            const int X0 = 122, BW = 64;
+            auto icon = [&](int x, int y, int w) {  // tiny condition mark for a forecast row, ~14px
+              Color sun(0xFF, 0xC2, 0x1A), cl(0x9A, 0x9A, 0x9A), rn(0x3D, 0xA9, 0xFF);
+              auto cloud = [&](int cx, int cy, Color c) {
+                it.filled_circle(cx - 3, cy + 1, 3, c); it.filled_circle(cx + 1, cy - 1, 4, c);
+                it.filled_circle(cx + 5, cy + 1, 3, c); it.filled_rectangle(cx - 3, cy + 1, 9, 4, c);
+              };
+              if (w == 0) { it.filled_circle(x, y, 5, sun); return; }
+              if (w <= 2) { it.filled_circle(x - 3, y - 3, 4, sun); cloud(x + 1, y + 1, cl); return; }
+              if (w >= 45 && w <= 48) { for (int k = 0; k < 3; k++) it.filled_rectangle(x - 6, y - 4 + k * 4, 13, 2, cl); return; }
+              cloud(x, y - 3, cl);
+              if (w == 3) return;
+              bool snow = (w >= 71 && w <= 77) || w == 85 || w == 86;
+              for (int k = 0; k < 3; k++) {
+                int dx = x - 4 + k * 4;
+                if (snow) it.filled_circle(dx, y + 5, 1, Color::WHITE);
+                else it.line(dx, y + 4, dx - 1, y + 7, w >= 95 && k == 1 ? sun : rn);
+              }
+            };
+            auto bx = [&](float t) { return X0 + (int) ((t - lo) * BW / std::max(1, hi - lo)); };
+            for (int i = 0; i < 4; i++) {
+              int y = 160 + i * 19, dlo = id(fc)[i * 3 + 2], dhi = id(fc)[i * 3 + 1];
+              Color c = i == 0 ? id(white) : id(grey);
+              if (i == 0) it.print(12, y, id(small), c, TextAlign::TOP_LEFT, "Today");
+              else it.strftime(12, y, id(small), c, TextAlign::TOP_LEFT, "%a", ESPTime::from_epoch_local(now.timestamp + i * 86400));
+              icon(79, y + 9, id(fc)[i * 3]);
+              it.printf(X0 - 6, y, id(small), id(grey), TextAlign::TOP_RIGHT, "%.0f", tu(dlo));
+              it.printf(X0 + BW + 6, y, id(small), c, TextAlign::TOP_LEFT, "%.0f", tu(dhi));
+              it.filled_rectangle(X0, y + 8, BW, 3, id(dim));
+              it.filled_rectangle(bx(dlo), y + 8, std::max(3, bx(dhi) - bx(dlo)), 3, c);
+              if (i == 0) it.filled_circle(bx(id(temp_c)), y + 9, 3, id(yellow));  // now
+            }
           }
         } else {
+          it.print(12, 8, id(small), id(grey), TextAlign::TOP_LEFT, city_label.c_str());
           it.print(120, 120, id(small), id(grey), TextAlign::CENTER, "no weather yet");
         }
       } else if (pg == 6) {
@@ -834,6 +844,8 @@ switch:
     restore_mode: RESTORE_DEFAULT_OFF
     on_turn_on: { lambda: "id(night_start) = (int) id(n_night_start).state; id(night_end) = (int) id(n_night_end).state;" }
     on_turn_off: { lambda: "id(night_start) = -1; id(night_end) = -1;" }
+  - { platform: template, id: sw_fahr, name: "Fahrenheit", optimistic: true, restore_mode: RESTORE_DEFAULT_OFF }
+  - { platform: template, id: sw_mph, name: "Miles per hour", optimistic: true, restore_mode: RESTORE_DEFAULT_OFF }
   - { platform: template, id: sw_12h, name: "12-hour clock", optimistic: true, restore_mode: RESTORE_DEFAULT_OFF }
   - { platform: template, id: sw_secs, name: "Show seconds", optimistic: true, restore_mode: RESTORE_DEFAULT_ON }
   - { platform: template, id: sw_cd_yearly, name: "Countdown yearly", optimistic: true, restore_mode: RESTORE_DEFAULT_OFF }

@@ -18,6 +18,7 @@ for k in keep:
 d = sec["display"]
 lam = d[d.index("    lambda: |-"):]
 lam = lam.replace("!gallery::is_snap(it) && wifi::global_wifi_component->is_ap_active()", "false")
+lam = re.sub(r"(?s)      if \(!gallery::is_snap\(it\) && millis\(\) < id\(ip_until\)\) \{.*?\n        return;\n      \}\n", "", lam)  # IP screen: needs wifi
 lam = lam.replace("auto now = id(sntp_time).now();", "auto now = ESPTime::from_epoch_local(PREVIEW_EPOCH);  // 10:08:42")
 assert "wifi::" not in lam and "sntp_time).now()" not in lam
 out.append("display:\n  - platform: sdl\n    id: screen\n    dimensions: { width: 240, height: 240 }\n"

@@ -97,7 +97,8 @@ function render() {
 
   <section class=card><h2>Location</h2>
     <label class=row style="gap:12px"><span>City</span><input type=text id=city maxlength=24 style="flex:1" placeholder="e.g. Tbilisi"><button id=citySave>Set</button></label>
-    <p class=hint>Weather and clock time follow this city. Found: <span id=place class=ok>-</span></p></section>
+    <p class=hint>Weather and clock time follow this city. Found: <span id=place class=ok>-</span></p>
+    ${sw("Fahrenheit", "Temperature in °F")}${sw("Miles per hour", "Wind in mph")}</section>
   </main>`;
 
   document.querySelectorAll("[data-hour]").forEach((s) => {
