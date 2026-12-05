@@ -12,7 +12,7 @@ esphome:
     then:
       - lambda: |-
           // "Install update" saved a flag and rebooted: run this boot as a bare updater with RAM to spare
-          auto pref = global_preferences->make_preference<uint8_t>(0x52495055UL);  // 'RIPU'
+          auto pref = global_preferences->make_preference<uint8_t>(0x52495055UL, true);  // 'RIPU'
           uint8_t v = 0;
           if (pref.load(&v) && v == 1) {
             id(upd_mode) = true;
@@ -20,7 +20,7 @@ esphome:
             pref.save(&v);
             global_preferences->sync();
           }
-  project: { name: "rippedtv.smalltv", version: "1.1.2" }  # bump for each GitHub release
+  project: { name: "rippedtv.smalltv", version: "1.1.3" }  # bump for each GitHub release
   includes: [gallery.h, gallery_page.h, previews.h, content.h]
 
 esp32:
@@ -1427,14 +1427,18 @@ datetime:
         id(cd_epoch) = t.year > 2000 ? (int) t.timestamp : 0;  // unset = hide the page
 
 text_sensor:
+  - platform: template
+    name: "Firmware version"
+    lambda: return {ESPHOME_PROJECT_VERSION};
+    update_interval: 1h
   - { platform: template, id: weather_place, name: "Weather location" }
 
 button:
   - platform: template
-    name: "Install update"
+    name: "Install update"  # the flag lives in NVS flash (in_flash=true): RTC memory is wiped by the reboot
     on_press:
       - lambda: |-
-          auto pref = global_preferences->make_preference<uint8_t>(0x52495055UL);  // read in esphome on_boot
+          auto pref = global_preferences->make_preference<uint8_t>(0x52495055UL, true);  // read in esphome on_boot
           uint8_t v = 1;
           pref.save(&v);
           global_preferences->sync();

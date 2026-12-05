@@ -190,11 +190,12 @@ function update(id) {
   } else if (dom === "text") {
     const i = name === "Countdown name" ? $("#cdName") : name.startsWith("City") ? $("#city") : null;
     if (i && document.activeElement !== i) i.value = st;
+  } else if (dom === "text_sensor" && name === "Firmware version") {
+    $("#fwVer").textContent = "v" + st;
   } else if (dom === "text_sensor" && name === "Weather location") {
     $("#place").textContent = st || "-";
   } else if (dom === "update") {
     const d = S[id], avail = st === "UPDATE AVAILABLE", busy = st === "INSTALLING";
-    if (d.current_version) $("#fwVer").textContent = "v" + d.current_version;
     $("#upd").style.display = avail || busy ? "" : "none";
     if (avail || busy) $("#updTitle").textContent = `Update to v${d.value}`;
     if (avail) $("#updNote").textContent = d.summary || "A new version is on GitHub.";

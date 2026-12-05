@@ -11,6 +11,7 @@ on:
 
 jobs:
   notify:
+    if: ${{ !github.event.release.prerelease }}  # test builds stay quiet
     runs-on: ubuntu-latest
     steps:
       - name: Post release notes to Discord
