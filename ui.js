@@ -125,9 +125,9 @@ function render() {
   $("#pomoGo").onclick = () => post("button", "Pomodoro start or pause", "press");
   $("#pomoReset").onclick = () => post("button", "Pomodoro reset", "press");
   $("#updGo").onclick = () => {
-    post("update", "Firmware", "install");
+    post("button", "Install update", "press");  // the screen restarts into update mode and does the rest itself
     $("#updGo").disabled = true;
-    $("#updNote").textContent = "Downloading. The screen shows progress, then restarts. Reload this page in a minute.";
+    $("#updNote").textContent = "The screen restarts and updates by itself (about 2 minutes). You can close this page.";
   };
   $("#citySave").onclick = () => setText("City (weather + time)", $("#city").value.trim());
 

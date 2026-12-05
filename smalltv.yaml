@@ -7,7 +7,20 @@
 
 esphome:
   name: smalltv
-  project: { name: "rippedtv.smalltv", version: "1.1.1" }  # bump for each GitHub release
+  on_boot:
+    priority: 800  # before WiFi and the web server start
+    then:
+      - lambda: |-
+          // "Install update" saved a flag and rebooted: run this boot as a bare updater with RAM to spare
+          auto pref = global_preferences->make_preference<uint8_t>(0x52495055UL);  // 'RIPU'
+          uint8_t v = 0;
+          if (pref.load(&v) && v == 1) {
+            id(upd_mode) = true;
+            v = 0;  // clear first, so a failed update can't loop
+            pref.save(&v);
+            global_preferences->sync();
+          }
+  project: { name: "rippedtv.smalltv", version: "1.1.2" }  # bump for each GitHub release
   includes: [gallery.h, gallery_page.h, previews.h, content.h]
 
 esp32:
@@ -49,6 +62,18 @@ wifi:
         auto pref = global_preferences->make_preference<wifi::SavedWifiSettings>(88491487UL, true);  // wifi_component.cpp
         if (!pref.load(&old) || memcmp(&old, &s, sizeof(s))) { pref.save(&s); global_preferences->sync(); }
     # } personal
+    - if:
+        condition:
+          lambda: return id(upd_mode);
+        then:
+          - delay: 3s
+          - lambda: |-
+              ESP_LOGW("update", "update mode: free %u, largest %u", heap_caps_get_free_size(MALLOC_CAP_8BIT),
+                       heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
+          - component.update: fw_update  # finds the release; on_update_available installs it
+          - delay: 120s
+          - lambda: App.safe_reboot();  # nothing to install, or it failed: back to normal
+          # (actions below never run in update mode: the reboot comes first)
     - lambda: gallery::setup(id(screen));  # once; the web server is up by now
     - lambda: |-
         static bool shown = false;  // only after boot, not on every reconnect
@@ -85,7 +110,9 @@ update:
     source: https://github.com/ddddaaaattttoooo/rippedtv/releases/latest/download/manifest.json
     update_interval: 6h
     on_update_available:
-      - lambda: id(upd_until) = millis() + 15000;  # tell the screen for 15 s
+      - lambda: |-
+          if (id(upd_mode)) id(fw_update).perform(false);  // update mode: install now (blocks until it reboots)
+          else id(upd_until) = millis() + 15000;      // tell the screen for 15 s
 
 web_server:
   port: 80
@@ -103,6 +130,7 @@ http_request:
   verify_ssl: true  # firmware comes from GitHub over HTTPS; weather stays plain HTTP
 
 globals:
+  - { id: upd_mode, type: bool, initial_value: "false" }  # this boot only installs the update
   - { id: rain15, type: "std::array<float, 8>", initial_value: "std::array<float, 8>{}" }  # mm per 15 min, next 2 h
   - { id: rain_ok, type: bool, initial_value: "false" }
   - { id: aqi, type: int, initial_value: "-1" }  # US AQI
@@ -371,6 +399,12 @@ display:
         it.print(120, 150, id(small), id(grey), TextAlign::CENTER, "then open");
         it.print(120, 180, id(mid), id(white), TextAlign::CENTER, "192.168.4.1");
         it.print(120, 215, id(small), id(grey), TextAlign::CENTER, "if no page pops up");
+        return;
+      }
+      if (id(upd_mode) && id(ota_pct) < 0) {  // update mode, before the download starts
+        it.print(120, 90, id(mid), id(white), TextAlign::CENTER, "Updating");
+        it.print(120, 130, id(small), id(grey), TextAlign::CENTER, "getting ready...");
+        it.print(120, 190, id(small), id(grey), TextAlign::CENTER, "don't unplug");
         return;
       }
       if (id(ota_pct) >= 0) {  // installing an update
@@ -1396,6 +1430,17 @@ text_sensor:
   - { platform: template, id: weather_place, name: "Weather location" }
 
 button:
+  - platform: template
+    name: "Install update"
+    on_press:
+      - lambda: |-
+          auto pref = global_preferences->make_preference<uint8_t>(0x52495055UL);  // read in esphome on_boot
+          uint8_t v = 1;
+          pref.save(&v);
+          global_preferences->sync();
+          id(upd_mode) = true;  // the screen says "Updating" until the reboot
+      - delay: 1s
+      - lambda: App.safe_reboot();
   - platform: template
     name: "Check for updates"
     on_press:
