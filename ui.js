@@ -559,6 +559,7 @@ function update(id) {
     if (i && document.activeElement !== i) i.value = st;
   } else if (dom === "text_sensor" && name === "Firmware version") {
     $("#fwVer").textContent = "v" + st;
+    checkGitHub(st);
   } else if (dom === "text_sensor" && name === "Last update") {
     $("#updLog").textContent = st ? "Last update: " + st : "";
   } else if (dom === "text_sensor" && name === "Weather location") {
@@ -566,6 +567,7 @@ function update(id) {
   } else if (dom === "update") {
     const d = S[id], busy = st === "INSTALLING";
     const avail = st === "UPDATE AVAILABLE" && newer(d.value, d.current_version);  // never offer a downgrade
+    if (!avail && !busy && ghNew) return;  // the screen's own check can fail (low memory); the browser's found one
     $("#upd").style.display = avail || busy ? "" : "none";
     if (avail || busy) $("#updTitle").textContent = `Update to v${d.value}`;
     if (avail) $("#updNote").textContent = d.summary || "A new version is on GitHub.";
@@ -574,6 +576,24 @@ function update(id) {
     if (/^\d{4}-\d\d-\d\d/.test(st) && document.activeElement !== $("#cdDate")) $("#cdDate").value = st.slice(0, 10);
   }
   if (id.includes("ountdown")) $("#cdStatus").textContent = cdStatus();
+}
+
+// The screen checks GitHub itself, but that HTTPS check can run out of memory on the C2. So the browser checks too
+// (GitHub's API allows it) and shows Install; Install restarts the screen into update mode, which has the memory.
+let ghNew = null, ghAsked = false;
+async function checkGitHub(cur) {
+  if (ghAsked || !cur) return;
+  ghAsked = true;
+  try {
+    const r = await (await fetch("https://api.github.com/repos/ddddaaaattttoooo/rippedtv/releases/latest")).json();
+    const v = (r.tag_name || "").replace(/^v/, "");
+    if (!newer(v, cur)) return;
+    ghNew = v;
+    if ($("#updGo").disabled) return;  // already installing
+    $("#upd").style.display = "";
+    $("#updTitle").textContent = `Update to v${v}`;
+    $("#updNote").textContent = "A new version is on GitHub.";
+  } catch (e) {}  // offline or rate-limited: the screen's own check still runs
 }
 
 // after "Install update": poll until the screen runs a new version or logs a failure, then reload

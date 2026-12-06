@@ -24,7 +24,7 @@ esphome:
             pref.save(&v);
             global_preferences->sync();
           }
-  project: { name: "rippedtv.smalltv", version: "1.2.0" }  # bump for each GitHub release
+  project: { name: "rippedtv.smalltv", version: "1.2.1" }  # bump for each GitHub release
   includes: [gallery.h, gallery_page.h, previews.h, content.h, updlog.h, market.h, logo.h]
 
 esp32:
@@ -74,13 +74,23 @@ wifi:
           - delay: 3s
           - lambda: |-
               updlog::serve();  // live progress at /upd for the settings page
+              // free the 29KB draw buffer before talking to GitHub: the HTTPS check itself needs a ~16KB block.
+              // The panel keeps showing the last frame ("Updating").
+              id(screen).update();
+              using D = std::remove_pointer_t<std::remove_cv_t<decltype(screen)>>;
+              struct Peek : D { static auto field() { return &Peek::buffer_; } };  // buffer_ is protected
+              id(screen).stop_poller();
+              auto &buf = screen->*Peek::field();
+              if (buf) { free(buf); buf = nullptr; }
               updlog::stage = "checking";
               updlog::set("checking GitHub (free block %u)", updlog::largest());
           - component.update: fw_update  # finds the release; on_update_available installs it
           - delay: 300s  # room for 3 download attempts
           - lambda: |-
-              updlog::set("%.40s, then gave up", updlog::get().c_str());
-              App.safe_reboot();  // nothing to install, or it failed: back to normal
+              auto last = updlog::get();
+              updlog::set(last.rfind("checking", 0) == 0 ? "already up to date" : "%.40s, then gave up", last.c_str());
+              esp_restart();  // back to normal. Not safe_reboot: its shutdown steps crash with the draw buffer freed,
+                              // and updlog::set already saved everything that matters
           # (actions below never run in update mode: the reboot comes first)
     - lambda: gallery::setup(id(screen));  # once; the web server is up by now
     - lambda: |-
@@ -134,7 +144,7 @@ ota:
         updlog::stage = id(upd_tries) < 3 ? "retrying" : "failed";
         if (id(upd_mode)) {
           if (id(upd_tries) < 3) id(fw_update).perform(true);  // start the download over
-          else App.safe_reboot();  // no draw buffer left: back to normal
+          else esp_restart();  // no draw buffer left: back to normal (log already saved; see "then gave up")
         }
 
 update:
@@ -147,14 +157,13 @@ update:
       - lambda: |-
           if (!updlog::newer(x.latest_version, x.current_version)) return;  // never downgrade
           if (id(upd_mode)) {  // update mode: install now (blocks until it reboots)
-            id(screen).update();  // last frame: "Installing vX"; the panel keeps showing it
             // free the 29KB draw buffer: HTTPS to GitHub needs a ~16KB block, which the C2 doesn't have otherwise
             using D = std::remove_pointer_t<std::remove_cv_t<decltype(screen)>>;  // ESPHome's display object
             struct Peek : D { static auto field() { return &Peek::buffer_; } };  // buffer_ is protected
-            id(screen).stop_poller();
             auto &buf = screen->*Peek::field();
-            free(buf);
-            buf = nullptr;
+            if (buf) id(screen).update();  // last frame: "Installing vX"; the panel keeps showing it
+            id(screen).stop_poller();
+            if (buf) { free(buf); buf = nullptr; }  // update mode freed it already, before the check
             updlog::set("found v%s (free block %u)", id(fw_update).update_info.latest_version.c_str(), updlog::largest());
             id(fw_update).perform(false);
           }
@@ -593,7 +602,7 @@ interval:
           static const uint32_t MOVING = (1 << 6) | (1 << 7) | (1 << 9) | (1 << 10) | (1 << 14) | (1 << 15) | (1 << 16) | (1 << 18) | (1 << 19) | (1 << 20);
           bool moving = id(ota_pct) >= 0 || millis() < 30000 ||  // updating / boot logo
                         (pg == 0 && (MOVING >> f & 1)) || pg == 1 || (pg == 3 && id(gif_count) > 0);  // faces, weather scene, GIFs
-          if (moving && id(heat) == 0) id(screen).update();
+          if (moving && id(heat) == 0 && !id(upd_mode)) id(screen).update();  // update mode frees the draw buffer
 
 output:
   - platform: ledc
