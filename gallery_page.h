@@ -3,7 +3,7 @@
 #pragma once
 namespace gallery {
 static const char PAGE[] = R"HTML(<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width">
-<title>SmallTV - GIFs & photos</title>
+<title>rippedtv - GIFs & photos</title>
 <style>
 body{background:#0e0e10;color:#e8e8e8;font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;max-width:560px;margin:0 auto;padding:28px 18px 60px}
 h1{font-size:24px;color:#fff;margin:0 0 8px}a{color:#fff}small{color:#7c7c84}

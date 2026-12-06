@@ -12,6 +12,7 @@ using namespace esphome;
 class Snap : public display::Display {
  public:
   int face = 0;
+  int page = 0;  // which screen to draw (the face previews use 0)
   uint8_t buf[240 * 240 * 2];
   void update() override {}
   void draw_pixel_at(int x, int y, Color c) override {

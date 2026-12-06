@@ -8,14 +8,22 @@ src = open("../smalltv.yaml").read()
 parts = re.split(r"(?m)^(?=[a-z_]+:)", src)
 sec = {p.split(":", 1)[0]: p for p in parts if re.match(r"[a-z_]+:", p)}
 keep = ["globals", "image", "font", "color", "number", "switch", "select", "text", "datetime", "text_sensor", "button"]
-out = ["esphome:\n  name: preview\n  includes: [preview_stub.h, ../content.h]\n\nhost:\n\nlogger:\n  level: WARN\n\n",
+out = ["esphome:\n  name: preview\n  includes: [preview_stub.h, ../content.h, ../market.h, ../logo.h]\n\nhost:\n\nlogger:\n  level: WARN\n\n",
        "time:\n  - platform: host\n    id: sntp_time\n    timezone: Asia/Tbilisi\n\n"]
 for k in keep:
     s = sec[k]
     if k == "button":  # the update button needs the update entity, which the laptop build doesn't have
-        s = re.sub(r'(?s)  - platform: template\n    name: "Check for updates".*?(?=  - platform)', "", s)
+        s = re.sub(r'(?s)  - platform: template\n    name: "(Check for updates|Install update)".*?(?=  - platform)', "", s)
+    if k == "text_sensor":  # firmware version and update log need the device build
+        s = re.sub(r'(?s)  - platform: template\n    name: "(Firmware version|Last update)".*?(?=  - |\Z)', "", s)
+    if k == "globals":  # show a hatched pet, not the egg
+        s = s.replace('id: pet_species, type: int, restore_value: true, initial_value: "-1"', 'id: pet_species, type: int, restore_value: true, initial_value: "0"')
+        s = s.replace('id: pet_born, type: int, restore_value: true, initial_value: "0"', 'id: pet_born, type: int, restore_value: true, initial_value: "1"')
+    if k == "switch":
+        s = re.sub(r" id\(fetch_\w+\)\.execute\(\);", "", s)
     if k == "text":
         s = s.replace("    on_value: { script.execute: geocode }\n", "")
+        s = re.sub(r"    on_value: \{ lambda: \"market::.*\n", "", s)  # the laptop build has no fetch scripts
     out.append(s)
 d = sec["display"]
 lam = d[d.index("    lambda: |-"):]
@@ -66,7 +74,7 @@ def write_header():
         for k in range(240 * 240):
             v = b[2 * k] << 8 | b[2 * k + 1]
             px[k % 240, k // 240] = ((v >> 8) & 248 | v >> 13, (v >> 3) & 252 | (v >> 9) & 3, (v << 3) & 248 | (v >> 2) & 7)
-        im.save(f"face{i}.png", optimize=True)
+        im.quantize(48, dither=Image.Dither.NONE).save(f"face{i}.png", optimize=True)  # palette: ~half the size
         data = open(f"face{i}.png", "rb").read()
         arrays.append(f"static const uint8_t PV{i}[] = {{{','.join(str(x) for x in data)}}};")
         table.append(f"{{PV{i}, sizeof(PV{i})}}")

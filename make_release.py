@@ -13,6 +13,8 @@ subprocess.run([sys.executable, "-m", "esphome", "compile", "release.yaml"], che
 
 build = ".esphome/build/smalltv/build"
 os.makedirs("release", exist_ok=True)
+size, slot = os.path.getsize(f"{build}/firmware.ota.bin"), 0x150000  # app slot size in partitions.csv
+assert size <= slot * 0.95, f"firmware is {size / slot:.1%} of its slot: keep it under 95% so updates keep room to grow"
 shutil.copy(f"{build}/firmware.ota.bin", "release/smalltv.ota.bin")
 shutil.copy(f"{build}/firmware.factory.bin", "release/smalltv.factory.bin")
 md5 = hashlib.md5(open("release/smalltv.ota.bin", "rb").read()).hexdigest()

@@ -1,9 +1,13 @@
 <div align="center">
 
+<img src="docs/logo.svg" width="120" alt="rippedtv logo">
+
 # rippedtv
 
+*Rip your SmallTV in half, now it's a rippedtv.*
+
 **Custom firmware for the GeekMagic SmallTV (ESP32-C2).**<br>
-18 clock faces, 11 screens, your own GIFs. No app, no cloud, no account.
+23 clock faces, 16 screens, a pixel pet, your own GIFs. No app, no cloud, no account.
 
 <p align="center">
   <a href="https://gitlab.com/ddddaaaattttoooo/rippedtv/-/releases/permalink/latest"><img alt="Download rippedtv on GitLab" src="https://img.shields.io/badge/Download-on%20GitLab-2f6f78?style=for-the-badge&logo=gitlab&logoColor=white" /></a>
@@ -20,25 +24,29 @@
 
 ## Clock faces
 
-<p align="center"><img src="docs/faces.png" alt="All 18 clock faces" width="100%"></p>
+<p align="center"><img src="docs/faces.png" alt="All 23 clock faces" width="100%"></p>
 
 ## Screens
 
 The screen cycles through the ones you turn on. Pick them on its settings page.
 
 <p align="center"><img src="docs/screens.png" alt="Weather, rain, air quality, calendar, progress, weekend, fact and word of the day" width="100%"></p>
+<p align="center"><img src="docs/screens2.png" alt="Stocks, currency, reminders, world clocks and a message" width="100%"></p>
 
-Also: **GIFs & photos** from your browser, a **countdown** to any date, and **device info**.
+Also: **GIFs & photos** from your browser (as a slideshow if you like), a **countdown** to any date, and **device info**.
 
 ## Features
 
 |   |   |
 |---|---|
-| 🕰️ **18 faces** | Nixie tubes, Tetris, an hourglass, a plant that sleeps at night, planets, split-flap and more |
+| 🕰️ **23 faces** | Split-flap (or Nixie tubes), a lava lamp in 22 colours, a retro LCD watch, Tetris, radar, a tear-off calendar and more. Many have styles |
+| 🐾 **Pixel pet** | An egg hatches into one of 10 pets (raccoons included). Feed it, play, cuddle, turn off the lights, all from the dashboard |
+| 📈 **Your stuff** | Stocks, exchange rates, world clocks, reminders with public holidays, and a message you send to the screen |
 | 🌦️ **Weather** | Any city, 3-day forecast, rain in the next 2 hours, air quality. °C or °F, km/h or mph |
 | 🖼️ **Gallery** | Drop GIFs and photos on its web page. They're stored on the device |
 | ⚙️ **Settings page** | Open the screen's IP in a browser. Nothing to install |
-| ⬆️ **One-click updates** | It checks this repo for new releases. Press **Install** on the settings page |
+| ⬆️ **Updates** | Install with one click, or let it update itself at night. Live progress on the screen and the page |
+| 🌡️ **Gentle on the screen** | Runs cool, dims itself if the chip gets hot, and refreshes the pixels every night so nothing stays stuck |
 | 🔒 **Standalone** | No account, no cloud. It only talks to Open-Meteo (weather) and GitHub (updates) |
 
 ## Install
@@ -73,7 +81,7 @@ Once it's online, the screen shows its IP for 10 seconds. Open that IP in a brow
 
 ## Updates
 
-Every 6 hours the screen checks this repo for a new release. When there is one, the screen tells you and the settings page shows an **Install** button. Progress shows on the screen. Don't unplug it while it updates.
+Every 6 hours the screen checks this repo for a new release. When there is one, the screen tells you and the settings page shows an **Install** button. Progress shows on the screen and the page, and the page tells you when it's done. Turn on **Auto-update** in Settings (⚙) and it installs new versions by itself at 03:30. Don't unplug it while it updates.
 
 ## Build it yourself
 
