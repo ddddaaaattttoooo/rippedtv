@@ -278,8 +278,10 @@ script:
           on_response:
             then:
               - lambda: |-
+                  if (response->status_code != 200) return;  // error page: keep the last good weather, not 0 °C
                   json::parse_json(body, [](JsonObject root) -> bool {
                     JsonObject cur = root["current"];
+                    if (!cur["temperature_2m"].is<float>()) return false;
                     id(temp_c) = cur["temperature_2m"].as<float>();
                     id(wind_kmh) = cur["wind_speed_10m"].as<float>();
                     id(humidity) = cur["relative_humidity_2m"].as<int>();
@@ -288,9 +290,10 @@ script:
                     id(feels_c) = cur["apparent_temperature"].as<float>();
                     JsonObject d = root["daily"];
                     id(fc_ok) = d["weather_code"].size() >= 4;
-                    if (d["sunrise"][0].is<const char *>()) {  // "2026-12-04T07:58" -> "07:58"
-                      id(sunrise) = std::string(d["sunrise"][0].as<const char *>()).substr(11, 5);
-                      id(sunset) = std::string(d["sunset"][0].as<const char *>()).substr(11, 5);
+                    std::string rise = d["sunrise"][0] | "", set = d["sunset"][0] | "";
+                    if (rise.size() >= 16 && set.size() >= 16) {  // "2026-12-04T07:58" -> "07:58"; polar day/night has none
+                      id(sunrise) = rise.substr(11, 5);
+                      id(sunset) = set.substr(11, 5);
                     }
                     for (int i = 0; i < 4 && id(fc_ok); i++) {
                       id(fc)[i * 3] = d["weather_code"][i].as<int>();
@@ -321,6 +324,7 @@ script:
           on_response:
             then:
               - lambda: |-
+                  if (response->status_code != 200) return;
                   json::parse_json(body, [](JsonObject root) -> bool {
                     JsonObject cur = root["current"];
                     id(aqi) = cur["us_aqi"].is<int>() ? cur["us_aqi"].as<int>() : -1;
@@ -417,7 +421,8 @@ script:
                           found = true;
                           return true;
                         });
-                        if (!found) id(weather_place).publish_state("city not found");
+                        if (response->status_code != 200) id(weather_place).publish_state("lookup failed, try again");
+                        else if (!found) id(weather_place).publish_state("city not found");
                         else { id(temp_c) = NAN; id(fetch_weather).execute(); }
 
 interval:
