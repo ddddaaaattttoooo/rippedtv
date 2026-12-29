@@ -10,13 +10,15 @@
   <a href="https://discord.gg/gr4uwUyYTG"><img alt="Join the Discord" src="https://img.shields.io/badge/Join-on%20Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" /></a>
 </p>
 
-You know those tiny desk screens on Temu? This is my own firmware for them. It has 23 clock faces, a pixel pet, weather, your own GIFs and a bunch of other screens, and there's no app or account.
+> **New:** rippedtv is redrawn from scratch: every clock face, every screen, the startup logo and the settings page, which now fits computers and phones. It comes with the next version, so the download still has the old look for now.
 
-It only works on the GeekMagic SmallTV with the **ESP32-C2** chip. The older ESP8266 ones won't work.
+You have probably seen those tiny desk screens on Temu. rippedtv is my own firmware for them. It gives the screen 22 clock faces, weather, a pixel pet, your own GIFs and more, without an app or an account.
+
+It only works on the GeekMagic SmallTV with the **ESP32-C2** chip. The older ESP8266 version is not supported.
 
 ## Clock faces
 
-<p align="center"><img src="../docs/faces.png" alt="All 23 clock faces" width="100%"></p>
+<p align="center"><img src="../docs/faces.png" alt="All 22 clock faces" width="100%"></p>
 
 ## Screens
 
@@ -30,7 +32,7 @@ There's also a countdown to any date.
 ## What it does
 
 - Your own GIFs and photos on the screen, as a slideshow if you like.
-- A pixel pet. An egg hatches into one of 10 (yes, raccoons). Feed it, play with it, turn off its lights.
+- A pixel pet. An egg hatches into one of 10 animals, and you feed it, play with it and turn its lights off at night.
 - Weather for any city: 3-day forecast, rain in the next 2 hours, air quality.
 - Stocks, exchange rates, world clocks, reminders, and messages you send to the screen.
 - You set it all up in your browser. It only talks to Open-Meteo for weather and GitHub for updates.

@@ -7,7 +7,7 @@ src = open("../smalltv.yaml").read()
 # split into top-level sections
 parts = re.split(r"(?m)^(?=[a-z_]+:)", src)
 sec = {p.split(":", 1)[0]: p for p in parts if re.match(r"[a-z_]+:", p)}
-keep = ["globals", "image", "font", "color", "number", "switch", "select", "text", "datetime", "text_sensor", "button"]
+keep = ["globals", "font", "color", "number", "switch", "select", "text", "datetime", "text_sensor", "button"]
 out = ["esphome:\n  name: preview\n  includes: [preview_stub.h, ../content.h, ../market.h, ../logo.h]\n\nhost:\n\nlogger:\n  level: WARN\n\n",
        "time:\n  - platform: host\n    id: sntp_time\n    timezone: Asia/Tbilisi\n\n"]
 for k in keep:

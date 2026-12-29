@@ -5,16 +5,17 @@ namespace gallery {
 static const char PAGE[] = R"HTML(<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width">
 <title>rippedtv - GIFs & photos</title>
 <style>
-body{background:#0e0e10;color:#e8e8e8;font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;max-width:560px;margin:0 auto;padding:28px 18px 60px}
-h1{font-size:24px;color:#fff;margin:0 0 8px}a{color:#fff}small{color:#7c7c84}
-.card{background:#17171a;border:1px solid #232328;border-radius:16px;padding:18px;margin-top:18px}
-button,select{background:#fff;color:#000;border:0;border-radius:10px;padding:9px 16px;font:inherit;font-weight:600;cursor:pointer}
-select{background:#0e0e10;color:#e8e8e8;border:1px solid #2c2c32;font-weight:400}button.x{background:#26262b;color:#e8e8e8;padding:5px 10px;font-weight:500;font-size:13px}button:disabled{opacity:.4}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:12px;margin-top:14px}
-.grid div{text-align:center;font-size:12px;color:#8b8b93;word-break:break-all}
-.grid canvas{width:100%;aspect-ratio:1;background:#000;border-radius:9px;display:block;margin-bottom:6px;image-rendering:pixelated}
-.bar{height:6px;background:#2c2c32;border-radius:3px;margin:8px 0}.bar i{display:block;height:100%;background:#fff;border-radius:3px}
-#msg{color:#9be29b;min-height:1.5em}
+body{background:#0f0d09;color:#fff3dc;font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;max-width:1000px;margin:0 auto;padding:26px 18px 60px;color-scheme:dark}
+h1{font-size:30px;font-weight:800;margin:14px 0 6px}a{color:#fec11a;font-weight:700;text-decoration:none}small{color:#b3a78f;font-size:14px}
+.card{background:#1d1912;border-radius:22px 16px 24px 18px/18px 24px 16px 22px;padding:20px;margin-top:14px}
+button,select{background:#fec11a;color:#0b0a08;border:0;border-radius:15px 12px 16px 13px;padding:10px 16px;font:inherit;font-weight:700;cursor:pointer;max-width:100%}
+select{background:#0f0d09;color:#fff3dc;border:2px solid #3b3327;font-weight:400}button.x{background:#3b3327;color:#fff3dc;padding:6px 11px;font-size:14px}button:disabled{opacity:.4}
+:focus-visible{outline:3px solid #fff3dc;outline-offset:2px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:20px 16px;margin-top:16px}
+.grid div{text-align:center;font-size:14px;color:#b3a78f;overflow-wrap:anywhere}.grid button{margin-top:5px}
+.grid canvas{width:100%;aspect-ratio:1;background:#000;border:4px solid #3b3327;border-radius:20px 16px 22px 17px;display:block;margin-bottom:6px;image-rendering:pixelated;box-sizing:border-box}
+.bar{height:14px;background:#3b3327;border-radius:7px;margin:6px 0;overflow:hidden}.bar i{display:block;height:100%;background:#fec11a;border-radius:7px}
+#msg{color:#6fcb75;min-height:1.5em}
 </style>
 <a href="/">&larr; Settings</a><h1>Gallery</h1>
 <div class=card>
@@ -124,7 +125,7 @@ async function useClock(i){await fetch('/gallery/clock?i='+i,{method:'POST',head
 async function load(){state=await (await fetch('/gallery/list')).json();
  const used=state.items.reduce((a,e)=>a+e.size,0),total=used+state.free;
  $('used').style.width=(100*used/total)+'%';$('usedt').textContent=`${(used/1e6).toFixed(2)} / ${(total/1e6).toFixed(2)} MB used`;
- $('grid').innerHTML=state.items.map((e,i)=>`<div><canvas id=t${i}></canvas>${e.name}<br>${e.frames>1?e.frames+' frames':'photo'} &middot; ${e.w}px<br>${state.clock===i?'<b style=color:#fff>on clock</b>':`<button class=x onclick="useClock(${i})">use on clock</button>`} <button class=x onclick="del(${i},'${e.name}')">delete</button></div>`).join('')||'<small>Nothing yet. Add a GIF or photo.</small>';
+ $('grid').innerHTML=state.items.map((e,i)=>`<div><canvas id=t${i}></canvas>${e.name}<br>${e.frames>1?e.frames+' frames':'photo'} &middot; ${e.w}px<br>${state.clock===i?'<b style=color:#fec11a>on clock</b>':`<button class=x onclick="useClock(${i})">use on clock</button>`} <button class=x onclick="del(${i},'${e.name}')">delete</button></div>`).join('')||'<small>Nothing yet. Add a GIF or photo.</small>';
  $('clk').textContent=state.clock>=0?state.items[state.clock].name:'none';$('astro').hidden=state.clock<0;
  for(const[i,e]of state.items.entries())await thumb(i,$('t'+i),e.w,e.h,e.rle)}
 load();
