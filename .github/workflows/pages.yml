@@ -1,0 +1,30 @@
+name: Installer page
+on:
+  release:
+    types: [published]
+  push:
+    branches: [main]
+    paths: ["flash/**", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: gh release download --pattern smalltv.factory.bin --dir flash --clobber  # always the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: flash
+      - id: deploy
+        uses: actions/deploy-pages@v4

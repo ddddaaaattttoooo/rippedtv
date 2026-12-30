@@ -40,7 +40,11 @@ It can also count down to any date you pick.
 
 ## Install
 
-You need a computer with Python 3 and a USB cable that carries **data**, not one that only charges.
+**The easy way:** plug the SmallTV into your computer and open the **[rippedtv installer](https://ddddaaaattttoooo.github.io/rippedtv/)** in Chrome, Edge or another Chromium browser. It saves a backup, installs rippedtv, and can put the backup back later. Then do step 6 below.
+
+You need a USB cable that carries **data**, not one that only charges.
+
+**Or by hand**, with Python 3:
 
 **1. Download** `smalltv.factory.bin` from the [latest release](https://gitlab.com/ddddaaaattttoooo/rippedtv/-/releases/permalink/latest).
 
