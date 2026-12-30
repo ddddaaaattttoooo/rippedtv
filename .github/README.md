@@ -10,7 +10,7 @@
   <a href="https://discord.gg/gr4uwUyYTG"><img alt="Join the Discord" src="https://img.shields.io/badge/Join-on%20Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" /></a>
 </p>
 
-> **New:** rippedtv is redrawn from scratch: every clock face, every screen, the startup logo and the settings page, which now fits computers and phones. It comes with the next version, so the download still has the old look for now.
+> **New in 1.3.0:** rippedtv is redrawn from scratch: every clock face, every screen, the startup logo and the settings page, which now fits computers and phones.
 
 You have probably seen those tiny desk screens on Temu. rippedtv is the firmware I made for mine. It has 22 clock faces, weather, a pixel pet, your own GIFs and more. No app and no account.
 

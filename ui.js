@@ -86,6 +86,7 @@ const FACES = [  // same order as the screen's "Clock face" list (face number = 
 const STYLES = {
   "Analog": ["Analog style", ["Classic", "Minimal", "Numbers", "Roman", "Railway", "Neon"]],
   "Flip": ["Flip style", ["Cards", "Cards vertical", "Nixie"]],
+  "Ocean": ["Ocean style", ["New", "Classic"]],
   "Picture": ["Picture style", ["Normal", "Big"]],
   "LED": ["LED colour", ["Red", "Green", "Blue", "Amber", "White"]],
   "Retro LCD": ["Retro LCD style", ["Classic", "Backlit"]],
@@ -314,7 +315,7 @@ function render() {
           ${slider("Pomodoro focus (min)", "Focus minutes", 5, 60, 5)}${slider("Pomodoro break (min)", "Break minutes", 1, 30, 1)}</div>
         <p class=hint id=picHint hidden>Uses the photo marked "on clock" in <a href="/gallery">Gallery</a>.</p></div></div></div>
     <div class=faces>${FACES.map(([n], i) =>
-    `<button class=face data-face="${n}"><img class=pv src="/gallery/pv?i=${i}&n=${encodeURIComponent(n)}" alt="" loading=lazy>${n}</button>`).join("")}</div></div>
+    `<button class=face data-face="${n}"><img class=pv src="/gallery/pv?v=5&i=${i}&n=${encodeURIComponent(n)}" alt="" loading=lazy onerror="const t=+this.dataset.t||0;if(t<4){this.dataset.t=t+1;setTimeout(()=>this.src=this.src.split('&r=')[0]+'&r='+t,800*(t+1))}">${n}</button>`).join("")}</div></div>
 
   <div class=tab id=tab-screens><div class=two>
     <section class=card><h2>What the TV shows</h2>
@@ -582,7 +583,7 @@ function update(id) {
     const i = FACES.findIndex(([n]) => n === st);
     $("#faceNow").textContent = st;
     $("#faceWhat").textContent = i < 0 ? "" : FACES[i][1];
-    if (i >= 0) $("#tvPic").src = `/gallery/pv?i=${i}&n=${encodeURIComponent(st)}`;
+    if (i >= 0) $("#tvPic").src = `/gallery/pv?v=5&i=${i}&n=${encodeURIComponent(st)}`;
     $("#picHint").hidden = st !== "Picture";
     showStyle();
     showPaw();

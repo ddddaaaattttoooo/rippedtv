@@ -24,7 +24,7 @@ esphome:
             pref.save(&v);
             global_preferences->sync();
           }
-  project: { name: "rippedtv.smalltv", version: "1.2.1" }  # bump for each GitHub release
+  project: { name: "rippedtv.smalltv", version: "1.3.0" }  # bump for each GitHub release
   includes: [gallery.h, gallery_page.h, previews.h, content.h, updlog.h, market.h, logo.h]
 
 esp32:
@@ -85,7 +85,12 @@ wifi:
               updlog::stage = "checking";
               updlog::set("checking GitHub (free block %u)", updlog::largest());
           - component.update: fw_update  # finds the release; on_update_available installs it
-          - delay: 300s  # room for 3 download attempts
+          - wait_until:
+              condition:
+                lambda: |-
+                  auto &u = *id(fw_update);
+                  return u.state == update::UPDATE_STATE_NO_UPDATE || (u.state == update::UPDATE_STATE_AVAILABLE && !updlog::newer(u.update_info.latest_version, u.update_info.current_version));
+              timeout: 300s  # room for 3 download attempts
           - lambda: |-
               auto last = updlog::get();
               updlog::set(last.rfind("checking", 0) == 0 ? "already up to date" : "%.40s, then gave up", last.c_str());
@@ -144,7 +149,7 @@ ota:
         id(ota_pct) = -1;
         updlog::stage = id(upd_tries) < 3 ? "retrying" : "failed";
         if (id(upd_mode)) {
-          if (id(upd_tries) < 3) id(fw_update).perform(true);  // start the download over
+          if (id(upd_tries) < 3) id(retry_update).execute();
           else esp_restart();  // no draw buffer left: back to normal (log already saved; see "then gave up")
         }
 
@@ -264,6 +269,10 @@ script:
           id(upd_mode) = true;  // the screen says "Updating" until the reboot
       - delay: 1s
       - lambda: App.safe_reboot();
+  - id: retry_update  # start the download over. Not straight from on_error: ESPHome wipes the checksum right after it
+    then:
+      - delay: 3s
+      - lambda: id(fw_update).perform(true);
   - id: fetch_weather
     then:
       - http_request.get:
@@ -469,11 +478,13 @@ interval:
             lambda: |-
               auto t = id(sntp_time).now();
               return id(sw_auto_upd).state && !id(upd_mode) && t.is_valid() && t.hour == 3 && t.minute == 30 &&
-                     id(fw_update).state == update::UPDATE_STATE_AVAILABLE &&
-                     updlog::newer(id(fw_update).update_info.latest_version, id(fw_update).update_info.current_version);
+                     (id(fw_update).state == update::UPDATE_STATE_UNKNOWN ||  // no check worked: update mode has the RAM for it
+                      (id(fw_update).state == update::UPDATE_STATE_AVAILABLE &&
+                       updlog::newer(id(fw_update).update_info.latest_version, id(fw_update).update_info.current_version)));
           then:
             - script.execute: start_update
-  - interval: 2min  # the check after boot can fail (busy RAM, weather fetch): retry until one succeeds
+  - interval: 60min  # the check after boot can fail (HTTPS needs more RAM than is usually free). Not more often:
+                    # while it runs, the settings page has no memory left to load
     then:
       - if:
           condition:
@@ -646,6 +657,7 @@ font:
     glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[]^_abcdefghijklmnopqrstuvwxyz{|}~°"
     extras:
       - { file: "gfonts://Noto Sans Georgian", glyphs: "აბგდევზთიკლმნოპჟრსტუფქღყშჩცძწჭხჯჰ" }
+  - { file: "gfonts://JetBrains Mono@700", id: old_digits, size: 58, glyphs: "0123456789:" }  # classic ocean
   - file: "gfonts://JetBrains Mono@700"  # terminal and matrix
     id: mono
     size: 17
@@ -668,7 +680,7 @@ display:
     reset_pin: GPIO1
     dimensions: { width: 240, height: 240 }
     invert_colors: true
-    buffer_size: 25%   # C2 has little RAM; full 16-bit frame is 115KB
+    buffer_size: 12.5%  # 14KB: HTTPS (update check) and the settings page need the rest; a full 16-bit frame is 115KB
     update_interval: 1s  # still screens: once a second (seconds tick). Animated ones: see "anim frames" interval
     lambda: |-
       it.fill(Color::BLACK);
@@ -864,6 +876,14 @@ display:
           if (end) break;
         }
       };
+      auto MIX = [](Color a, Color b, float t) { return Color(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t); };
+      auto SKY = [&](int h, Color top, Color bot) { for (int y = band0; y < std::min(h, band1); y++) HL(0, y, 240, MIX(top, bot, (float) y / h)); };
+      // soft night backdrop for the clocks that are objects, and its colour at row y (for text edges)
+      auto nb = [](int y) { return Color(8 + y * 28 / 240, 8 + y * 24 / 240, 16 + y * 52 / 240); };
+      auto NB = [&]() { for (int y = band0; y < band1; y++) HL(0, y, 240, nb(y)); };
+      auto GLOW = [&](int x, int y, int r, int far, Color c, Color back, float t) {  // light fading out around a disc
+        for (int k = 5; k > 0; k--) FC(x, y, r + far * k / 5, MIX(back, c, t * (6 - k) / 5));
+      };
       auto cloud = [&](int x, int y, float k, Color c, Color edge) {
         if (!in(y - 26 * k - 4, y + 20 * k + 4)) return;
         for (int p = 0; p < 2; p++) {
@@ -887,19 +907,19 @@ display:
       auto is_rain = [](int w) { return (w >= 51 && w <= 67) || (w >= 80 && w <= 82) || w >= 95; };
       auto is_snow = [](int w) { return (w >= 71 && w <= 77) || w == 85 || w == 86; };
       auto wicon = [&](int x, int y, float k, int w, bool day, Color back) {  // weather sticker, about 60*k wide
-        int T = id(tick);
+        int T = id(tick), cx = x + (k > 1 ? lroundf(7 * sinf(T * 0.06f)) : 0);  // the big one's cloud sways
         auto moon = [&](int mx, int my, int r) { FC(mx, my, r, W); FC(mx + r / 2, my - r / 3, r * 4 / 5, back); };
         if (w == 0) { if (day) sun(x, y, 15 * k, Color(0xFEC11A)); else moon(x, y, 20 * k); return; }
         if (w <= 2) {
           if (day) sun(x - 12 * k, y - 9 * k, 12 * k, Color(0xFEC11A)); else moon(x - 14 * k, y - 10 * k, 15 * k);
-          cloud(x + 4 * k, y + 5 * k, 0.8f * k, W, back);
+          cloud(cx + 4 * k, y + 5 * k, 0.8f * k, W, back);
           return;
         }
         if (w >= 45 && w <= 48) {
           for (int i = 0; i < 4; i++) TL(x - (24 - i % 2 * 6) * k, y + (i * 11 - 16) * k, x + (18 + i % 2 * 8) * k, y + (i * 11 - 17) * k, 5 * k, i % 2 ? D : W);
           return;
         }
-        cloud(x, y - 6 * k, 0.95f * k, w == 3 ? W : Color(0xD9CDB6), back);
+        cloud(cx, y - 6 * k, 0.95f * k, w == 3 ? W : Color(0xD9CDB6), back);
         if (w == 3) return;
         for (int i = 0; i < 3; i++) {
           int dx = x + (i - 1) * 16 * k, dy = y + 20 * k + (k > 1 ? (T + i * 3) % 6 : 0);
@@ -1098,7 +1118,7 @@ display:
           BOX(10, 144, 220, 88, 20, P);
           TB = P;
           bool pic = gallery::clock_item() >= 0;  // picture from the gallery on the left; none chosen: the weather
-          if (pic) gallery::draw_scaled(it, gallery::clock_item(), 20, 152, 72);
+          if (pic) gallery::draw_scaled(it, gallery::clock_item(), 20, 152, 72, 0, P);
           else wicon(56, 188, 1, have ? wc : 3, id(is_day), P);
           if (have) {
             PRF(104, 170, id(clock_mid), W, TextAlign::CENTER_LEFT, "%.0f°%c", tu(id(temp_c)), tunit);
@@ -1133,9 +1153,10 @@ display:
           const int cx = 120, cy = 120;
           int st = id(analog_style).active_index().value_or(0);
           bool dark = st == 1 || st == 5;
-          Color dial = dark ? K : W, ink = dark ? W : K;
-          if (!dark) { DISC(cx, cy, 117, st == 4 ? Color(0x8F8573) : Y); DISC(cx, cy, 105, W); }
-          if (st == 5) { DISC(cx, cy, 117, Y); DISC(cx, cy, 111, K); }
+          Color dial = dark ? K : W, ink = dark ? W : Color(0x2A2438);
+          if (!dark) NB();
+          if (!dark) { FC(cx, cy, 116, st == 4 ? Color(0x6E6878) : Color(0xC98A2E)); FC(cx, cy, 114, st == 4 ? Color(0x9A94A4) : Color(0xF2C260)); FC(cx, cy, 107, Color(0xD9CDB4)); FC(cx, cy + 1, 105, W); }
+          if (st == 5) { FC(cx, cy, 117, MIX(K, Y, 0.35f)); FC(cx, cy, 115, Y); FC(cx, cy, 112, MIX(K, Y, 0.35f)); FC(cx, cy, 110, K); }
           TB = dial;
           static const char *ROMAN[4] = {"XII", "III", "VI", "IX"};
           for (int i = 0; i < 60; i++) {
@@ -1146,7 +1167,7 @@ display:
             if (st == 1) FC(cx + s * 104, cy + c * 104, i % 15 ? 3 : 6, i % 15 ? D : W);
             else if (st == 2) PRF(cx + s * 86, cy + c * 86, id(mid), ink, TextAlign::CENTER, "%d", i ? i / 5 : 12);
             else if (st == 3 && i % 15 == 0) PR(cx + s * 82, cy + c * 82, id(mid), ink, TextAlign::CENTER, ROMAN[i / 15]);
-            else mark(i % 15 ? 91 : 84, 96, i % 15 ? 4 : 7, st == 5 ? Y : ink);
+            else mark(i % 15 ? 91 : 84, 96, i % 15 ? 3 : 6, st == 5 ? Y : ink);
           }
           if (st == 0 || st == 2 || st == 3) {  // date tag; Roman's III and the 3 sit where it usually goes, so it moves down
             int dx = st ? 120 : 164, dy = st ? 160 : 120;
@@ -1159,11 +1180,11 @@ display:
           };
           float mins = now.minute + sf / 60;
           Color sc = st == 5 ? Y : R;
-          hand((now.hour % 12 + mins / 60) * M_PI / 6, 50, 0, st == 1 ? 8 : 13, ink);
-          hand(mins * M_PI / 30, 76, 0, st == 1 ? 6 : 9, ink);
+          hand((now.hour % 12 + mins / 60) * M_PI / 6, 50, 0, st == 1 ? 8 : 10, ink);
+          hand(mins * M_PI / 30, 76, 0, st == 1 ? 6 : 7, ink);
           if (secs) {
             float a = sf * M_PI / 30;
-            hand(a, st == 4 ? 66 : 82, 18, 4, sc);
+            hand(a, st == 4 ? 66 : 82, 18, 3, sc);
             if (st == 4) FC(cx + sinf(a) * 66, cy - cosf(a) * 66, 9, sc);  // station clock disc
           }
           FC(cx, cy, 9, ink);
@@ -1205,10 +1226,13 @@ display:
           bool lit = id(lcd_style).active_index().value_or(0) == 1;
           Color lcd = lit ? Color(0x7AC4BA) : Color(0xB9C49A), ink = lit ? Color(0x162C2C) : Color(0x23281A);
           Color ghost = lit ? Color(0x6AB0A6) : Color(0xA9B48B);
-          CARD(6, 26, 228, 190, 36, Y, W, 5);
+          NB();
+          const Color K(0x2A2438), Y(0xEDB445);
+          CARD(6, 26, 228, 190, 36, Y, Color(0xB9812A), 3);
+          TL(40, 33, 200, 33, 3, Color(0xF8D68A));  // light on the top edge
           TB = Y;
           PR(120, 48, id(small), K, TextAlign::CENTER, "rippedtv");
-          CARD(20, 64, 200, 114, 16, lcd, K, 5);
+          CARD(20, 64, 200, 114, 16, lcd, K, 3);
           TB = lcd;
           static const char *D2[7] = {"SU", "MO", "TU", "WE", "TH", "FR", "SA"};
           PR(34, 82, id(small), ink, TextAlign::CENTER_LEFT, D2[(now.day_of_week + 6) % 7]);
@@ -1250,36 +1274,88 @@ display:
           }
           say(201, Y, "$");
           if ((T / 5) % 2) BOX(36, 201, 11, 20, 2, W);
+        } else if (face == 6 && id(ocean_style).active_index().value_or(0) == 1) {  // "Classic": the calm sea from before the redesign
+          bool night = std::isnan(id(temp_c)) ? (hf < 7 || hf >= 19) : !id(is_day);
+          float T = snap ? 30 : millis() / 1000.0f;
+          auto mix = [](Color a, Color b, float t) {
+            return Color(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t);
+          };
+          bool dusk = !night && (hf < 9 || hf >= 16.5f);
+          Color top = night ? Color(0x06, 0x0A, 0x1E) : dusk ? Color(0xFF, 0x8C, 0x5A) : Color(0x46, 0x8C, 0xE6);
+          Color bot = night ? Color(0x1E, 0x28, 0x5A) : dusk ? Color(0xFF, 0xD2, 0x96) : Color(0xAA, 0xD7, 0xFF);
+          for (int y = 0; y < 180; y += 2) FR(0, y, 240, 2, mix(top, bot, std::min(1.0f, y / 170.0f)));
+          if (night) {
+            for (int i = 0; i < 18; i++)
+              if ((id(tick) / 7 + i * 3) % 11) it.draw_pixel_at((i * 89 + 23) % 240, 8 + (i * 37) % 100, id(white));
+            FC(186, 44, 14, Color(0xF0, 0xEC, 0xD2));
+            FC(193, 40, 13, mix(top, bot, 40 / 170.0f));
+          } else {
+            float f = std::min(1.0f, std::max(0.0f, (hf - 7) / 12));
+            int sx = 30 + f * 180, sy = 158 - sinf(f * M_PI) * 38;  // low path, stays under the time
+            FC(sx, sy, 26, mix(bot, Color(0xFF, 0xF0, 0xB4), 0.35f));
+            FC(sx, sy, 19, mix(bot, Color(0xFF, 0xF0, 0xB4), 0.7f));
+            FC(sx, sy, 13, Color(0xFF, 0xF5, 0xC8));
+          }
+          const Color W3[3] = {night ? Color(0x28, 0x46, 0x82) : Color(0x3C, 0x78, 0xAA),
+                               night ? Color(0x19, 0x32, 0x69) : Color(0x23, 0x5A, 0x96),
+                               night ? Color(0x0E, 0x20, 0x4B) : Color(0x14, 0x3C, 0x78)};
+          int base = 172 - now.minute * 50 / 59;  // the tide
+          auto wave = [&](int k, int x) { return base + k * 24 + (int) (6 * sinf(x / (20.0f - k * 4) + T * (0.9f + k * 0.4f) + k * 2)); };
+          for (int k = 0; k < 3; k++)
+            for (int x = 0; x < 240; x += 2) {
+              int y = wave(k, x);
+              FR(x, y, 2, 240 - y, W3[k]);
+              if (k == 0 && (x / 2 + (int) (T * 3)) % 9 == 0) HL(x, y + 2, 6, mix(W3[0], Color::WHITE, 0.4f));
+            }
+          int bx = 24 + (now.hour % 12) * 192 / 11, by = wave(0, bx) - 2;  // the boat marks the hour
+          Color hull = night ? Color(0x0A, 0x0A, 0x14) : Color(0x3C, 0x24, 0x1C);
+          it.filled_triangle(bx - 20, by, bx + 20, by, bx + 14, by + 9, hull);
+          it.filled_triangle(bx - 20, by, bx - 14, by + 9, bx + 14, by + 9, hull);
+          it.line(bx - 2, by - 34, bx - 2, by, hull);
+          it.filled_triangle(bx, by - 32, bx, by - 3, bx + 17, by - 3, night ? Color(0xC8, 0xC8, 0xDC) : Color(0xFA, 0xF5, 0xEB));
+          PR(122, 54, id(old_digits), Color::BLACK, TextAlign::CENTER, hm);
+          PR(120, 52, id(old_digits), id(white), TextAlign::CENTER, hm);
+          PRT(121, 91, id(mono), Color::BLACK, TextAlign::CENTER, "%a %d %b", now);
+          PRT(120, 90, id(mono), id(white), TextAlign::CENTER, "%a %d %b", now);
+          small_secs(212, 58, id(white));
         } else if (face == 6) {
           // ocean: the tide rises with the minutes, the boat sails across with the hours; sky follows the sun
           bool night = have ? !id(is_day) : (hf < 7 || hf >= 19), dusk = !night && (hf < 9 || hf >= 16.5f);
           float t = snap ? 30 : millis() / 1000.0f;
-          Color sky = night ? NIGHT : dusk ? Color(0xFF, 0xB0, 0x6B) : Color(0xFF, 0xD0, 0x72);
-          FR(0, 0, 240, 200, sky);
+          const Color K(0x1B2440);  // softer than black
+          const Color s0 = night ? Color(0x0B0E20) : dusk ? Color(0x6F5BA8) : Color(0x4F9BE6), s1 = night ? Color(0x2E2C5C) : dusk ? Color(0xFFB277) : Color(0xD3ECFA);
+          SKY(190, s0, s1);
           if (night) {
-            for (int i = 0; i < 14; i++) if ((T / 7 + i * 3) % 11) FC((i * 89 + 23) % 240, 8 + (i * 37) % 100, 1 + i % 2, W);
-            FC(196, 100, 18, W); FC(205, 94, 16, sky);
+            for (int i = 0; i < 14; i++) if ((T / 7 + i * 3) % 11) FC((i * 89 + 23) % 240, 8 + (i * 37) % 100, i % 4 == 0, W);
+            FC(196, 104, 17, W); FC(204, 99, 15, MIX(s0, s1, 0.53f));
           } else {
             float f = std::min(1.0f, std::max(0.0f, (hf - 7) / 12));  // low path, stays under the time
-            DISC(30 + f * 180, 152 - sinf(f * M_PI) * 38, 23, W);
+            int sx = 30 + f * 180, sy = 152 - sinf(f * M_PI) * 38;
+            GLOW(sx, sy, 16, 18, Color(0xFFF0B4), MIX(s0, s1, sy / 190.0f), 0.8f);
+            FC(sx, sy, 16, Color(0xFFF8DC));
           }
-          const Color W3[3] = {night ? Color(0x2F5F96) : Color(0x58B6E0), night ? Color(0x1D4275) : Color(0x2F86C0), night ? Color(0x122B52) : Color(0x1D5A91)};
+          const Color W3[3] = {night ? Color(0x2F5F96) : Color(0x4C9CC8), night ? Color(0x1D4275) : Color(0x2C72A8), night ? Color(0x122B52) : Color(0x184A80)};
           int base = 176 - now.minute * 44 / 59;  // the tide
           auto wave = [&](int k, int x) { return base + k * 26 + (int) (6 * sinf(x / (21.0f - k * 3) + t * (0.9f + k * 0.4f) + k * 2)); };
           for (int k = 0; k < 3; k++) {
             if (k == 1) {  // the boat marks the hour; it sits behind the second wave
               int bx = 26 + (now.hour % 12) * 188 / 11, by = wave(0, bx) + 4;
-              POLY({{3, -42}, {3, -7}, {27, -7}}, bx, by, R, 4);
-              POLY({{-3, -35}, {-3, -7}, {-21, -7}}, bx, by, W, 4);
-              POLY({{-30, -2}, {31, -4}, {21, 14}, {-20, 14}}, bx, by, Color(0x8A4B2A), 4);
+              auto lit = [&](Color c) { return night ? MIX(c, s0, 0.35f) : c; };
+              POLY({{0, -58}, {0, -52}, {-9, -55}}, bx, by, lit(Y));  // pennant
+              TL(bx, by - 54, bx, by - 5, 2, lit(Color(0x5A3A28)));
+              POLY({{2, -50}, {11, -38}, {20, -24}, {25, -11}, {2, -9}}, bx, by, lit(W));
+              POLY({{2, -50}, {6, -38}, {9, -24}, {9, -10}, {2, -9}}, bx, by, lit(Color(0xE6DAC4)));  // shade by the mast
+              POLY({{-2, -46}, {-2, -9}, {-21, -11}, {-12, -26}}, bx, by, lit(Color(0xF0705A)));
+              POLY({{-27, -5}, {30, -7}, {25, 4}, {18, 12}, {-17, 12}, {-24, 4}}, bx, by, lit(Color(0x7A3F24)));
+              TL(bx - 25, by - 4, bx + 28, by - 6, 3, lit(Color(0xF3DDB8)));
             }
             for (int x = 0; x < 240; x += 2) {
               int y = wave(k, x);
-              FR(x, y - 2, 2, 5, K);
-              FR(x, y + 3, 2, 237 - y, W3[k]);
+              FR(x, y, 2, 240 - y, W3[k]);
+              FR(x, y, 2, 2, MIX(W3[k], W, night ? 0.2f : 0.4f));  // light on the crest
             }
           }
-          big_time(120, 44);
+          big_time(120, 44, W, K);
           TB = W3[2];
           PRT(120, 226, id(small), W, TextAlign::CENTER, "%a %d %b", now);
           TB = K;
@@ -1317,6 +1393,7 @@ display:
             if (secs) PRF(120, 224, id(small), D, TextAlign::CENTER, "%02d", now.second);
             return;
           }
+          NB();
           bool vert = fst == 1;
           int n = vert && secs ? 6 : 4;  // horizontal: seconds go in a tag under the cards
           int dg[6] = {hh / 10, hh % 10, now.minute / 10, now.minute % 10, now.second / 10, now.second % 10};
@@ -1330,9 +1407,11 @@ display:
             CW = 50; H = 92;
             static const int X[4] = {7, 61, 129, 183};
             for (int i = 0; i < 4; i++) { CX[i] = X[i]; CY[i] = 50; }
+            TB = nb(26);
             PR(120, 26, id(small), Y, TextAlign::CENTER, "rippedtv");
           }
-          const Color up(0xFF, 0xF3, 0xDC), lo(0xF0, 0xE1, 0xC4);
+          const Color K(0x2A2438), up(0xFF, 0xF3, 0xDC), lo(0xEB, 0xDB, 0xC0);
+          TB = nb(26);
           auto glyph = [&](int x, int top, int d, int dy) {  // digit d centred on the card, shifted down by dy
             if (d < 0) return;
             char ch[2] = {(char) ('0' + d), 0};
@@ -1375,11 +1454,11 @@ display:
               if (p < 0.5f) flap(x, top, old[i], true, h, Color(0xE0, 0xD0, 0xB0));
               else flap(x, top, dg[i], false, h, Color(0xD6, 0xC4, 0xA2));
             }
-            FR(x, top + H / 2 - 1, CW, 3, K);  // hinge gap
-            BOX(x - 3, top + H / 2 - 6, 7, 12, 3, Y);  // hinge pins
-            BOX(x + CW - 4, top + H / 2 - 6, 7, 12, 3, Y);
+            FR(x, top + H / 2 - 1, CW, 2, nb(top + H / 2));  // hinge gap
+            BOX(x - 3, top + H / 2 - 6, 7, 12, 3, Color(0xC98A2E));  // hinge pins
+            BOX(x + CW - 4, top + H / 2 - 6, 7, 12, 3, Color(0xC98A2E));
           }
-          TB = K;
+          TB = nb(216);
           if (vert) {
             PRT(120, 222, id(small), D, TextAlign::CENTER, "%a %d %b", now);
           } else {
@@ -1388,8 +1467,9 @@ display:
               BOX(97, 156, 46, 30, 10, R);
               TB = R;
               PRF(120, 171, id(small), W, TextAlign::CENTER, "%02d", now.second);
-              TB = K;
+              TB = nb(212);
             }
+            TB = nb(212);
             PRT(120, 212, id(small), D, TextAlign::CENTER, "%A %d %B", now);
           }
         } else if (face == 8) {
@@ -1397,11 +1477,14 @@ display:
           static const uint32_t LED[5] = {0xFF4A2B, 0x39FF5A, 0x3DA9FF, 0xFFB000, 0xF2F2F2};
           uint32_t lc = LED[std::min<size_t>(4, id(led_colour).active_index().value_or(0))];
           Color on(lc), off((lc >> 16) / 6, (lc >> 8 & 255) / 6, (lc & 255) / 6), dark(0x14, 0x0A, 0x08);
-          TL(72, 40, 50, 13, 5, D);
+          NB();
+          const Color K(0x2A2438), Y(0xEDB445);
+          TL(72, 40, 50, 13, 4, D);
           FC(50, 13, 6, R);
-          BOX(38, 188, 26, 20, 5, W); BOX(176, 188, 26, 20, 5, W);
-          CARD(6, 36, 228, 162, 30, Y, W, 5);
-          CARD(18, 52, 204, 94, 16, dark, K, 5);
+          BOX(38, 188, 26, 20, 5, Color(0x9A6A22)); BOX(176, 188, 26, 20, 5, Color(0x9A6A22));
+          CARD(6, 36, 228, 162, 30, Y, Color(0xB9812A), 3);
+          TL(38, 43, 202, 43, 3, Color(0xF8D68A));
+          CARD(18, 52, 204, 94, 16, dark, K, 3);
           seg7(29, 66, h12 && hh < 10 ? -1 : hh / 10, 36, 66, 8, on, off);
           seg7(73, 66, hh % 10, 36, 66, 8, on, off);
           seg7(131, 66, now.minute / 10, 36, 66, 8, on, off);
@@ -1419,7 +1502,7 @@ display:
             DISC(166, 170, 11, K); DISC(166, 170, 8, R);
           }
           DISC(203, 170, 12, K); DISC(203, 170, 9, W); TL(203, 170, 207, 163, 3, K);
-          TB = K;
+          TB = nb(224);
           PRT(120, 224, id(small), D, TextAlign::CENTER, "%a %d %b", now);
         } else if (face == 9) {
           // matrix rain, time in a box in the middle
@@ -1446,18 +1529,20 @@ display:
         } else if (face == 10) {
           // weather face: the time over a drawn sky that shows the weather right now
           bool day = id(is_day), rain = is_rain(wc), snow = is_snow(wc);
-          Color sky = !have ? NIGHT : !day ? (wc <= 2 ? NIGHT : Color(0x22, 0x26, 0x3A)) : wc <= 2 ? Color(0x58, 0xB6, 0xE0) : wc >= 95 ? Color(0x4A, 0x55, 0x70) : Color(0x86, 0x9F, 0xB4);
-          FR(0, 0, 240, 180, sky);
+          const Color K = day ? Color(0x1B2440) : Color(0x0B0E20);  // softer than black
+          Color s0 = !have || !day ? Color(0x0B0E20) : wc <= 2 ? Color(0x4F9BE6) : wc >= 95 ? Color(0x39425E) : Color(0x6F8AA3);
+          Color s1 = !have || !day ? (wc <= 2 ? Color(0x2E2C5C) : Color(0x343A54)) : wc <= 2 ? Color(0xD3ECFA) : wc >= 95 ? Color(0x7A86A0) : Color(0xB4C4CF);
+          SKY(180, s0, s1);
           if (have) {
             auto drift = [&](int speed, int phase) { return (T / speed + phase) % 320 - 40; };
             if (wc >= 95 && T % 50 < 2) FR(0, 0, 240, 180, Color(0xFF, 0xF3, 0xDC));  // lightning flash
-            if (wc <= 2 && day) sun(192, 46, 24, Color(0xFEC11A), T * 0.02f);
+            if (wc <= 2 && day) { GLOW(192, 46, 22, 18, Color(0xFFF0B4), MIX(s0, s1, 0.26f), 0.8f); FC(192, 46, 22, Color(0xFFE27A)); }
             if (wc <= 2 && !day) {
               for (int i = 0; i < 12; i++) if ((T / 7 + i * 3) % 9) FC((i * 89 + 23) % 240, 8 + (i * 47) % 150, 1 + i % 2, W);
-              FC(190, 46, 26, W); FC(203, 38, 22, sky);
+              FC(190, 46, 26, W); FC(203, 38, 22, MIX(s0, s1, 0.21f));
             }
             Color cl = wc <= 2 ? W : wc == 3 ? Color(0xF0E6D2) : Color(0xC9C4BC);
-            if (wc > 0 && wc <= 2) { cloud(170 + (int) (6 * sinf(T * 0.02f)), 68, 1.1f, W, K); cloud(48, 38, 0.65f, W, K); }
+            if (wc > 0 && wc <= 2) { cloud(drift(8, 88), 38, 0.65f, W, K); cloud(drift(5, 199), 68, 1.1f, W, K); }
             if (wc > 2 && !(wc >= 45 && wc <= 48)) { cloud(drift(4, 60), 38, 1.2f, cl, K); cloud(drift(3, 230), 52, 0.9f, cl, K); }
             if (wc >= 45 && wc <= 48)
               for (int i = 0; i < 7; i++) { int o = sinf(T * 0.03f + i) * 16; TL(20 + o + i % 3 * 10, 20 + i * 24, 200 + o + i % 2 * 20, 18 + i * 24, 7, i % 2 ? Color(0xB9C6D0) : Color(0xA2B4C2)); }
@@ -1470,7 +1555,7 @@ display:
             if (snow)
               for (int i = 0; i < 22; i++) FC((i * 61) % 240 + (int) (6 * sinf(T * 0.06f + i)), (T * 2 + i * 41) % 130 + 48, 2 + i % 3, W);
           }
-          big_time(112, 124);
+          big_time(112, 124, W, K);
           if (secs) { BOX(200, 118, 36, 26, 10, K); PRF(218, 131, id(small), Y, TextAlign::CENTER, "%02d", now.second); }
           for (int x = 0; x < 240; x += 4) { int y = 172 + lroundf(2 * sinf(x * 0.05f)); FR(x, y, 4, 240 - y, K); }
           if (have) {
@@ -1489,13 +1574,13 @@ display:
           int illum = (int) lround((1 - k) / 2 * 100);
           const int cx = 120, cy = 86, r = 66;
           const Color dark(0x2B, 0x2F, 0x52), crater(0xE2, 0xD0, 0xAC);
-          FR(0, 0, 240, 240, NIGHT);
+          SKY(240, Color(0x0B0E20), Color(0x2E2C5C));
           for (int i = 0; i < 22; i++) {  // stars, a few twinkle
             int sx = (i * 97 + 31) % 240, sy = (i * 53 + 17) % 170;
-            if ((sx - cx) * (sx - cx) + (sy - cy) * (sy - cy) < (r + 12) * (r + 12)) continue;
-            if (snap || (T / 5 + i * 7) % 13) FC(sx, sy, 1 + i % 3 / 2, W);
+            if ((sx - cx) * (sx - cx) + (sy - cy) * (sy - cy) < (r + 24) * (r + 24)) continue;
+            if (snap || (T / 5 + i * 7) % 13) FC(sx, sy, i % 4 == 0, i % 3 ? Color(0x9A9CC0) : W);
           }
-          DISC(cx, cy, r + 5, Y);
+          GLOW(cx, cy, r, 20, Color(0xB9B4E8), MIX(Color(0x0B0E20), Color(0x2E2C5C), 0.36f), 0.24f);
           FC(cx, cy, r, dark);  // the dark part, faintly visible
           for (int dy = std::max(-r, band0 - cy); dy <= std::min(r, band1 - 1 - cy); dy++) {
             double w = sqrt((double) r * r - dy * dy);
@@ -1513,7 +1598,7 @@ display:
           mid_time(120, 86, W, NIGHT);
           static const char *NAMES[8] = {"New moon", "Waxing crescent", "First quarter", "Waxing gibbous",
                                          "Full moon", "Waning gibbous", "Last quarter", "Waning crescent"};
-          TB = NIGHT;
+          TB = MIX(Color(0x0B0E20), Color(0x2E2C5C), 0.8f);
           PRF(120, 180, id(small), W, TextAlign::CENTER, "%s %d%%", NAMES[(int) (age / PM * 8 + 0.5) % 8], illum);
           if (!id(sunrise).empty()) {
             POLY({{0, 10}, {14, 10}, {7, 0}}, 20, 207, Color(0xFEC11A), 2, Color(0xFEC11A));  // up: sunrise
@@ -1528,12 +1613,14 @@ display:
                                       : (id(pomo_left) >= 0 ? id(pomo_left) : total);
           Color body = id(pomo_break) ? Color(0x4C9E52) : R, track = id(pomo_break) ? Color(0x357A3B) : Color(0xA92D18);
           float frac = total > 0 ? std::min(1.0f, (float) left / total) : 0;
-          DISC(120, 134, 102, W);
-          DISC(120, 134, 97, body);
+          NB();
+          FC(120, 134, 100, MIX(body, K, 0.35f));
+          FC(119, 132, 97, body);
+          TB = nb(18);
           ARC(120, 134, 83, 9, 0, 0.9999f, track);
           if (frac > 0) ARC(120, 134, 83, 11, 0, frac, Color(0xFEC11A));
-          POLY({{0, 46}, {-36, 26}, {-15, 50}, {-34, 66}, {-1, 57}, {33, 65}, {16, 50}, {37, 27}}, 120, 0, G, 4);
-          TL(120, 46, 125, 16, 11, K); TL(120, 46, 125, 17, 6, G);
+          POLY({{0, 46}, {-36, 26}, {-15, 50}, {-34, 66}, {-1, 57}, {33, 65}, {16, 50}, {37, 27}}, 120, 0, G, 3, Color(0x2F6B3F));
+          TL(120, 46, 125, 16, 9, Color(0x2F6B3F)); TL(120, 46, 125, 17, 5, G);
           const char *state = id(pomo_end) > 0 ? (id(pomo_break) ? "BREAK" : "FOCUS") : (id(pomo_left) >= 0 ? "PAUSED" : "READY");
           char b[12];
           snprintf(b, sizeof(b), "%02d:%02d", left / 60, left % 60);
@@ -1542,7 +1629,7 @@ display:
           PR(120, 134, id(clock_mid), W, TextAlign::CENTER, b);
           for (int d = 0; d < 4; d++)
             FC(93 + d * 18, 174, 6, d < id(pomo_done) % 4 || (id(pomo_done) && id(pomo_done) % 4 == 0) ? Color(0xFEC11A) : track);
-          TB = K;
+          TB = nb(18);
           PR(10, 18, id(small), D, TextAlign::CENTER_LEFT, hm);
         } else if (face == 13) {
           // sun arc: the sun travels along an arc from sunrise to sunset; at night, how long until it rises
@@ -1552,21 +1639,23 @@ display:
           bool known = rise >= 0 && set > rise;
           float f = known ? (float) (nowm - rise) / (set - rise) : -1;  // 0..1 while the sun is up
           bool up = f >= 0 && f <= 1, low = up && (f < 0.12f || f > 0.88f);
-          Color sky = !up ? NIGHT : low ? Color(0xFF, 0xB0, 0x6B) : Color(0xFF, 0xD0, 0x72);
-          FR(0, 0, 240, 176, sky);
+          Color s0 = !up ? Color(0x0B0E20) : low ? Color(0x6F5BA8) : Color(0x4F9BD9), s1 = !up ? Color(0x2E2C5C) : low ? Color(0xFFB277) : Color(0xFFE3B0);
+          SKY(176, s0, s1);
           if (!up) for (int i = 0; i < 16; i++) FC((i * 89 + 23) % 240, 8 + (i * 37) % 130, 1 + i % 2, W);
           for (int i = 0; i <= 24; i++) {  // the path, dashed; the part already travelled is solid colour
             float a = M_PI * (1 - i / 24.0f), b = M_PI * (1 - (i + 0.45f) / 24.0f);
-            TL(cx + cosf(a) * RR, cy - sinf(a) * RR, cx + cosf(b) * RR, cy - sinf(b) * RR, 5, up ? (i / 24.0f <= f ? R : Color(0xE7, 0x9B, 0x3C)) : Color(0x3B, 0x40, 0x70));
+            TL(cx + cosf(a) * RR, cy - sinf(a) * RR, cx + cosf(b) * RR, cy - sinf(b) * RR, 3, up ? (i / 24.0f <= f ? Color(0xFFF3DC) : MIX(s0, s1, 0.5f + 0.5f * (1 - sinf(a)))) : Color(0x4B, 0x4C, 0x82));
           }
           if (up) {
             float a = M_PI * (1 - f);
             int sx = cx + cosf(a) * RR, sy = cy - sinf(a) * RR;
-            sun(sx, sy, 19, R, 0.2f);
-            DISC(sx, sy, 14, W);
+            GLOW(sx, sy, 15, 20, Color(0xFFF0B4), MIX(s0, s1, sy / 176.0f), 0.8f);
+            FC(sx, sy, 15, Color(0xFFF8DC));
           }
-          big_time(120, 128, W, up ? K : NIGHT);
-          for (int x = 0; x < 240; x += 4) { int y = 168 + lroundf(2 * sinf(x * 0.05f)); FR(x, y, 4, 240 - y, K); }
+          const Color G0 = up ? Color(0x2A2040) : Color(0x10122A);
+          big_time(120, 128, W, up ? Color(0x2A2040) : Color(0x0B0E20));
+          for (int x = 0; x < 240; x += 4) { int y = 168 + lroundf(2 * sinf(x * 0.05f)); FR(x, y, 4, 240 - y, G0); }
+          TB = G0;
           if (!known) PR(120, 194, id(small), D, TextAlign::CENTER, "waiting for weather");
           else if (up) PRF(120, 194, id(small), Y, TextAlign::CENTER, "%dh %02dm of light left", (set - nowm) / 60, (set - nowm) % 60);
           else { int u = (rise - nowm + 1440) % 1440; PRF(120, 194, id(small), Y, TextAlign::CENTER, "sunrise in %dh %02dm", u / 60, u % 60); }
@@ -1576,7 +1665,9 @@ display:
           // hourglass: the top empties over the hour while the sand piles up below
           float r = 1 - (now.minute * 60 + now.second) / 3600.0f;  // share of the sand still on top
           const int cx = 100, top = 62, neck = 134, bot = 206, hw = 52, H = 72;
-          const Color sand(0xFE, 0xC1, 0x1A), glass(0x2C, 0x25, 0x19);
+          const Color sand(0xFE, 0xC1, 0x1A), glass(0x34, 0x34, 0x5A);
+          NB();
+          TB = nb(28);
           PR(120, 28, id(clock_mid), W, TextAlign::CENTER, hm);
           int ht = (int) (H * sqrtf(r)), hb = (int) (H * (1 - sqrtf(r)));
           for (int y = std::max(top, band0); y <= std::min(bot, band1 - 1); y++) {
@@ -1585,28 +1676,31 @@ display:
             if (y < neck ? y >= neck - ht : y >= bot - hb) {
               if (y > neck) bump = std::max(0, 14 - 2 * (y - (bot - hb)));  // a heap, not a flat top
               int s = std::max(2, w - bump);
-              HL(cx - s, y, 2 * s + 1, sand);
+              HL(cx - s, y, 2 * s + 1, MIX(Color(0xFFDC78), Color(0xF0913C), (float) (y - top) / (bot - top)));
             }
           }
           if (r > 0 && r < 1)
             for (int y = neck; y < bot - hb; y += 2) if ((y + T * 3) % 10 < 7) FR(cx - 1, y, 4, 2, sand);
-          TL(cx - hw, top, cx - 5, neck, 6, W); TL(cx + hw, top, cx + 5, neck, 6, W);
-          TL(cx - 5, neck, cx - hw, bot, 6, W); TL(cx + 5, neck, cx + hw, bot, 6, W);
-          BOX(cx - hw - 14, top - 10, 2 * hw + 28, 17, 8, R);
-          BOX(cx - hw - 14, bot - 4, 2 * hw + 28, 17, 8, R);
+          TL(cx - hw, top, cx - 5, neck, 4, W); TL(cx + hw, top, cx + 5, neck, 4, W);
+          TL(cx - 5, neck, cx - hw, bot, 4, W); TL(cx + 5, neck, cx + hw, bot, 4, W);
+          BOX(cx - hw - 14, top - 10, 2 * hw + 28, 15, 7, Color(0xB5683E));
+          BOX(cx - hw - 14, bot - 4, 2 * hw + 28, 15, 7, Color(0xB5683E));
           int nh = (now.hour + 1) % 24;
           if (h12) nh = nh % 12 ? nh % 12 : 12;
+          TB = nb(112);
           PRF(202, 112, id(clock_mid), Y, TextAlign::CENTER, "%d", 60 - now.minute);
+          TB = nb(155);
           PR(202, 144, id(small), D, TextAlign::CENTER, "min to");
           PRF(202, 166, id(small), D, TextAlign::CENTER, h12 ? "%d:00" : "%02d:00", nh);
         } else if (face == 16) {
           // orbit: hour, minute and second planets circle the time
-          FR(0, 0, 240, 240, NIGHT);
-          for (int i = 0; i < 20; i++) FC((i * 97 + 13) % 240, (i * 61 + 29) % 240, 1, W);
-          const Color ring(0x3B, 0x40, 0x70);
-          for (int q : {64, 86, 108}) if (q < 100 || secs) it.filled_ring(120, 120, q + 1, q - 2, ring);
-          DISC(120, 120, 50, W);
-          DISC(120, 120, 46, Color(0xFEC11A));
+          FR(0, 0, 240, 240, Color(0x0B0E20));
+          GLOW(120, 120, 46, 15, Color(0xFF9A3C), Color(0x0B0E20), 0.5f);
+          for (int i = 0; i < 20; i++) FC((i * 97 + 13) % 240, (i * 61 + 29) % 240, i % 4 == 0, i % 3 ? Color(0x9A9CC0) : W);
+          const Color ring(0x45, 0x4A, 0x80);
+          for (int q : {64, 86, 108}) if (q < 100 || secs) it.filled_ring(120, 120, q, q - 1, ring);
+          FC(120, 120, 46, Color(0xFFD65A));
+          FC(120, 120, 42, Color(0xFEC11A));
           TB = Color(0xFEC11A);
           PR(120, 120, id(mid), K, TextAlign::CENTER, hm);
           float ms = snap ? 0 : (millis() % 1000) / 1000.0f;
@@ -1614,7 +1708,7 @@ display:
           auto planet = [&](float frac, int q, int sz, Color c, int &x, int &y) {
             float a = frac * 2 * M_PI;
             x = 120 + sinf(a) * q; y = 120 - cosf(a) * q;
-            FC(x, y, sz + 3, K); DISC(x, y, sz, c);
+            FC(x, y, sz, MIX(c, K, 0.45f)); FC(x + (120 - x) * 3 / q, y + (120 - y) * 3 / q, sz - 3, c);  // lit from the sun's side
           };
           int x, y;
           planet(hr / 12, 63, 12, B, x, y);
@@ -1635,8 +1729,10 @@ display:
           bool rain = have && is_rain(wc), snow = have && is_snow(wc), sunny = have && wc <= 1 && !night;
           float wind = have ? std::min(40.0f, id(wind_kmh)) : 5;
           float sway = snap ? 0 : sinf(T * (0.05f + wind / 400)) * (2 + wind / 6);
-          Color sky = night ? NIGHT : rain || snow ? Color(0x86, 0x9F, 0xB4) : Color(0x8F, 0xD3, 0xEE);
-          FR(0, 0, 240, 200, sky);
+          const Color K = night ? Color(0x0B0E20) : Color(0x3A2A3C);  // a softer outline than black
+          if (night) SKY(200, Color(0x0B0E20), Color(0x2E2C5C));
+          else if (rain || snow) SKY(200, Color(0x6F8AA3), Color(0xB4C4CF));
+          else SKY(200, Color(0x6DB4F0), Color(0xE6F4F5));
           if (night) for (int i = 0; i < 14; i++) { if ((T / 9 + i * 5) % 13) FC((i * 83 + 17) % 240, 60 + (i * 47) % 130, 1 + i % 2, W); }
           else { if (sunny) sun(24, 96, 13, Color(0xFEC11A), T * 0.02f); cloud(200, 104, 0.7f, W, K); }
           if (rain || snow)
@@ -1655,7 +1751,7 @@ display:
             for (int y = base; y > top; y -= 12) { int y2 = std::max(top, y - 12); TL(sx(y), y, sx(y2), y2, p ? 6 : 12, p ? stem : K); }
           for (int k = 1; k * 22 < h - 6; k++) {
             int y = base - k * 22, x = sx(y), s = k % 2 ? 1 : -1;
-            POLY({{0, 0}, {(int16_t) (s * 10), -10}, {(int16_t) (s * 24), -13}, {(int16_t) (s * 32), -9}, {(int16_t) (s * 22), 2}, {(int16_t) (s * 9), 4}}, x, y, stem, 4);
+            POLY({{0, 0}, {(int16_t) (s * 10), -10}, {(int16_t) (s * 24), -13}, {(int16_t) (s * 32), -9}, {(int16_t) (s * 22), 2}, {(int16_t) (s * 9), 4}}, x, y, stem, 4, K);
           }
           if (bloom > 0.15f) {
             int pr = 6 + (int) (bloom * 9), ps = 5 + (int) (bloom * 5);
@@ -1666,7 +1762,7 @@ display:
           } else {
             FC(fx, top - 3, 11, K); FC(fx, top - 3, 8, petal); TL(fx - 5, top + 3, fx + 5, top + 3, 6, stem);
           }
-          TB = sky;
+          TB = MIX(Color(0x0B0E20), Color(0x2E2C5C), 0.5f);
           if (night) { PR(fx + 24, top - 8, id(small), W, TextAlign::CENTER, "z"); PR(fx + 36, top - 22, id(mid), W, TextAlign::CENTER, "z"); }
           if (sunny && bloom > 0.15f) {  // a bee visits
             float a = snap ? 0.8f : T * 0.08f;
@@ -1674,20 +1770,21 @@ display:
             FC(bx - 2, by - 7, 5, K); FC(bx - 2, by - 7, 3, W);
             FC(bx, by, 7, K); FC(bx, by, 5, Color(0xFEC11A)); FR(bx - 2, by - 4, 2, 9, K); FR(bx + 2, by - 4, 2, 9, K);
           }
-          POLY({{0, 0}, {62, 0}, {54, 44}, {9, 45}}, 89, 180, Color(0xE07A45), 5);
+          POLY({{0, 0}, {62, 0}, {54, 44}, {9, 45}}, 89, 180, Color(0xE07A45), 5, K);
           CARD(80, 166, 80, 21, 6, Color(0xF0935C), K, 3);
           if (night) { TL(105, 203, 111, 204, 3, K); TL(129, 204, 135, 203, 3, K); }  // its face: asleep, or awake
           else { FC(108, 202, 3, K); FC(132, 202, 3, K); }
           TL(114, 208, 120, 211, 3, K); TL(120, 211, 126, 208, 3, K);
-          big_time(120, 34, W, night ? NIGHT : K);
+          big_time(120, 34, W, K);
           const char *mood = night ? "asleep" : rain ? "drinking" : snow ? "cosy" : sunny ? "happy" : wind > 25 ? "windy" : "growing";
           TB = night ? Color(0x4A2C1C) : Color(0x8A4B2A);
           PR(12, 221, id(small), W, TextAlign::CENTER_LEFT, mood);
         } else if (face == 18) {
           // radar: a sweep that fades behind it, blips that glow as it passes
           const Color bg(0x0F, 0x24, 0x16), ring(0x24, 0x56, 0x3A);
-          DISC(120, 120, 117, G);
-          DISC(120, 120, 111, bg);
+          FC(120, 120, 118, MIX(K, G, 0.25f));
+          FC(120, 120, 116, MIX(K, G, 0.7f));
+          FC(120, 120, 113, bg);
           float a = snap ? 0.67f : fmodf(millis() / 4000.0f, 1) * 2 * M_PI;
           auto px = [&](float t, float q) { return (int16_t) lroundf(sinf(t) * q); };
           auto py = [&](float t, float q) { return (int16_t) lroundf(-cosf(t) * q); };
@@ -1699,14 +1796,15 @@ display:
           }
           for (int q : {38, 74}) it.filled_ring(120, 120, q + 1, q - 1, ring);
           TL(12, 121, 228, 119, 2, ring); TL(119, 12, 121, 228, 2, ring);
-          TL(120, 120, 120 + px(a, 107), 120 + py(a, 107), 5, W);
+          TL(120, 120, 120 + px(a, 107), 120 + py(a, 107), 3, Color(0xBFF5CB));
           for (int i = 0; i < 4; i++) {  // contacts, new ones each minute
             uint32_t h = (now.minute * 7 + i * 13) * 2654435761u;
             float ba = (h % 628) / 100.0f, br = 44 + (h >> 10) % 54;
             float since = fmodf(a - ba + 4 * (float) M_PI, 2 * M_PI) / (2 * M_PI);  // 0 = just swept
             Color c = i % 2 ? Color(0xFEC11A) : R;
             float g = snap ? 1 : 1 - since * 0.8f;
-            FC(120 + px(ba, br), 120 + py(ba, br), 6, Color(bg.r + (c.r - bg.r) * g, bg.g + (c.g - bg.g) * g, bg.b + (c.b - bg.b) * g));
+            FC(120 + px(ba, br), 120 + py(ba, br), 9, MIX(bg, c, g * 0.3f));
+            FC(120 + px(ba, br), 120 + py(ba, br), 5, Color(bg.r + (c.r - bg.r) * g, bg.g + (c.g - bg.g) * g, bg.b + (c.b - bg.b) * g));
           }
           big_time(120, 120, W, bg);
           TB = bg;
@@ -1720,8 +1818,9 @@ display:
           bool asleep = dark && react == 0;
           float F = id(pet_food), U = id(pet_fun), E1 = id(pet_energy);
           const Color wall = dark ? Color(0x26, 0x20, 0x3E) : Color(0x5A, 0x4A, 0x86), floor = dark ? Color(0x4A, 0x2C, 0x1C) : Color(0xA2, 0x64, 0x3C);
-          FR(0, 0, 240, 170, wall);
+          SKY(170, MIX(wall, Color::BLACK, 0.35f), MIX(wall, Color(0xE08AA8), dark ? 0.08f : 0.3f));
           FR(0, 168, 240, 72, floor);
+          FR(0, 168, 240, 3, MIX(floor, Color(0xFFD9A8), 0.3f));
           TL(0, 168, 240, 167, 4, K);
           TL(34, 170, 22, 190, 2, K); TL(206, 170, 220, 190, 2, K);
           bool night_sky = hf < 7 || hf >= 19;
@@ -1872,8 +1971,8 @@ display:
           FR(0, 0, 240, 240, Color(6 + q1.r / 12, 5 + q1.g / 12, 8 + q1.b / 12));
           DISC(120, 112, 104, Color(8 + q1.r / 6, 6 + q1.g / 6, 10 + q1.b / 6));  // glow in the lamp's colour
           for (int y = std::max(30, band0); y < std::min(178, band1); y++) {
-            int w = hw(y), t = (y - 30) / 37;  // four flat steps instead of a smooth fade
-            HL(120 - w, y, 2 * w, Color(q0.r + (q1.r - q0.r) * t / 3, q0.g + (q1.g - q0.g) * t / 3, q0.b + (q1.b - q0.b) * t / 3));
+            int w = hw(y), t = y - 30;
+            HL(120 - w, y, 2 * w, Color(q0.r + (q1.r - q0.r) * t / 147, q0.g + (q1.g - q0.g) * t / 147, q0.b + (q1.b - q0.b) * t / 147));
           }
           float T1 = snap ? 40 : millis() / 1000.0f;
           for (int i = 0; i < 5; i++) {
@@ -1895,40 +1994,44 @@ display:
               if (x1 > x0) HL(x0, y, x1 - x0, blob);
             }
           }
-          TL(120 - 27, 32, 120 - 57, 176, 5, W); TL(120 + 27, 32, 120 + 57, 176, 5, W);
-          TL(103, 50, 88, 122, 4, W); TL(86, 134, 85, 140, 4, W);  // glass highlight
-          CARD(84, 10, 72, 28, 10, R, W, 5);
-          POLY({{-56, 0}, {56, 0}, {74, 54}, {-74, 53}}, 120, 178, R, 6, W);
-          TB = R;
+          TL(120 - 27, 32, 120 - 57, 176, 3, D); TL(120 + 27, 32, 120 + 57, 176, 3, D);
+          TL(103, 50, 88, 122, 3, W); TL(86, 134, 85, 140, 3, W);  // glass highlight
+          CARD(84, 10, 72, 28, 10, Color(0xA9A4B4), Color(0xD9D4E0), 2);
+          POLY({{-56, 0}, {56, 0}, {74, 54}, {-74, 53}}, 120, 178, Color(0x5A5468), 3, Color(0xA9A4B4));
+          TB = Color(0x5A5468);
           PR(120, 206, id(clock_mid), W, TextAlign::CENTER, hm);
         } else if (face == 21) {
           // pie: the ring fills with the hours, the slice with the minutes
           float hrs = (now.hour % 12) + now.minute / 60.0f, sec = secs ? now.second / 60.0f : 0;
-          DISC(120, 120, 94, P);
+          NB();
+          const Color K(0x2A2438), P(0x2C2A4C);
+          FC(120, 120, 94, P);
           ARC(120, 120, 106, 14, 0, 0.9999f, P);
           ARC(120, 120, 106, 16, 0, hrs / 12, Y);
           float fr = (now.minute + sec) / 60;
           for (float f = 0; f < fr; f += 1 / 24.0f) {  // the slice, in 15 degree steps
             float a = f * 2 * M_PI, b = std::min(fr, f + 1 / 24.0f) * 2 * M_PI + 0.01f, m = (a + b) / 2;
             auto pt = [](float t) { return Pt{(int16_t) lroundf(sinf(t) * 88), (int16_t) lroundf(-cosf(t) * 88)}; };
-            POLY({{0, 0}, pt(a), pt(m), pt(b)}, 120, 120, R);
+            POLY({{0, 0}, pt(a), pt(m), pt(b)}, 120, 120, MIX(R, Y, 0.25f));
           }
           for (int m = 0; m < 12; m++) {
             float a = m * M_PI / 6, s = sinf(a), c = -cosf(a);
             TL(120 + s * 78, 120 + c * 78, 120 + s * 86, 120 + c * 86, 4, m / 12.0f < fr && m ? W : D);
           }
-          DISC(120, 120, 60, W);
+          FC(120, 121, 62, Color(0x1A1830));
+          FC(120, 120, 60, W);
           TB = W;
           PR(120, 112, id(clock_mid), K, TextAlign::CENTER, hm);
           PRT(120, 144, id(small), R, TextAlign::CENTER, "%a %d", now);
         } else if (face == 14) {
           // calendar page: a tear-off sheet with the date big
-          FR(0, 0, 240, 240, Y);
-          BOX(38, 34, 174, 200, 16, Color(Y.r * 2 / 3, Y.g * 2 / 3, Y.b * 2 / 3));
-          CARD(32, 26, 174, 200, 16, W, K, 5);
-          BOX(37, 31, 164, 44, 11, R); FR(37, 54, 164, 21, R);
-          TL(35, 77, 203, 76, 5, K);
-          for (int x : {70, 168}) CARD(x - 7, 12, 14, 34, 7, W, K, 4);
+          const Color K(0x3A2A3C);
+          SKY(240, Color(0xFFD98A), Color(0xF08A5C));
+          BOX(37, 33, 174, 200, 16, Color(0xCC7A48));
+          BOX(32, 26, 174, 200, 16, W);
+          BOX(32, 26, 174, 50, 16, R); FR(32, 54, 174, 22, R);
+          FR(32, 76, 174, 2, MIX(R, K, 0.3f));
+          for (int x : {70, 168}) CARD(x - 6, 14, 12, 30, 6, Color(0xE9E2D4), Color(0x8A7F86), 2);
           static const char *MON[12] = {"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"};
           TB = R;
           PR(119, 58, id(small), W, TextAlign::CENTER, MON[(now.month + 11) % 12]);
@@ -2406,6 +2509,13 @@ select:
     restore_value: true
     options: [Cards, Cards vertical, Nixie]
     initial_option: Cards
+  - platform: template
+    id: ocean_style
+    name: "Ocean style"
+    optimistic: true
+    restore_value: true
+    options: [New, Classic]
+    initial_option: New
   - platform: template
     id: picture_style
     name: "Picture style"

@@ -150,7 +150,8 @@ static void sample(int i, uint8_t *out, int n) {
 
 // Draw item i scaled into a size x size square at (x, y): nearest-neighbour, one row at a time.
 // dim > 0 darkens it (each colour channel shifted right by dim), for text drawn on top.
-static void draw_scaled(display::Display &it, int i, int x, int y, int size, int dim = 0) {
+// on = colour behind the picture: nothing is drawn darker than it, so a black background blends in.
+static void draw_scaled(display::Display &it, int i, int x, int y, int size, int dim = 0, Color on = Color::BLACK) {
   if (busy || !map || i < 0 || i >= (int) hdr.count || size > 240) return;
   const Entry &e = hdr.e[i];
   int frame = e.frames > 1 ? (millis() / std::max<uint16_t>(e.delay_ms, 20)) % e.frames : 0;
@@ -164,6 +165,12 @@ static void draw_scaled(display::Display &it, int i, int x, int y, int size, int
       if (dim) {
         uint16_t v = p[0] << 8 | p[1];
         v = ((v >> 11) >> dim) << 11 | (((v >> 5) & 63) >> dim) << 5 | ((v & 31) >> dim);
+        row[c * 2] = v >> 8;
+        row[c * 2 + 1] = v & 255;
+      }
+      if (on.is_on()) {
+        uint16_t v = p[0] << 8 | p[1];
+        v = std::max(v >> 11, on.r >> 3) << 11 | std::max((v >> 5) & 63, on.g >> 2) << 5 | std::max(v & 31, on.b >> 3);
         row[c * 2] = v >> 8;
         row[c * 2 + 1] = v & 255;
       }
@@ -266,7 +273,7 @@ class Handler : public AsyncWebHandler {
         j += item;
       }
       req->send(200, "application/json", (j + "]}").c_str());
-    } else if (url == "/gallery/pv") {  // ?i=N: picture of clock face N for the settings page (previews.h)
+    } else if (url == "/gallery/pv") {  // ?i=N: picture of clock face N for the settings page (previews.h); browsers keep it a day, so raise v= in ui.js when the pictures change
       int i = atoi(req->arg("i").c_str());
       if (i < 0 || i >= previews::COUNT) return req->send(404);
       auto *res = req->beginResponse(200, "image/png", previews::ALL[i].data, previews::ALL[i].size);

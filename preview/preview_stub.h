@@ -48,13 +48,14 @@ static void sample(int, uint8_t *out, int n) {
   for (int r = 0; r < n; r++)
     for (int c = 0; c < n; c++) memcpy(out + (r * n + c) * 2, pic + ((r * 240 / n) * 240 + c * 240 / n) * 2, 2);
 }
-static void draw_scaled(display::Display &it, int, int x, int y, int size, int dim = 0) {
+static void draw_scaled(display::Display &it, int, int x, int y, int size, int dim = 0, Color on = Color::BLACK) {
   uint8_t row[240 * 2];
   for (int r = 0; r < size; r++) {
     for (int c = 0; c < size; c++) {
       const uint8_t *p = pic + ((r * 240 / size) * 240 + c * 240 / size) * 2;
       uint16_t v = p[0] << 8 | p[1];
       if (dim) v = ((v >> 11) >> dim) << 11 | (((v >> 5) & 63) >> dim) << 5 | ((v & 31) >> dim);
+      if (on.is_on()) v = std::max(v >> 11, on.r >> 3) << 11 | std::max((v >> 5) & 63, on.g >> 2) << 5 | std::max(v & 31, on.b >> 3);
       row[c * 2] = v >> 8;
       row[c * 2 + 1] = v & 255;
     }

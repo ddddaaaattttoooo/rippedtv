@@ -64,7 +64,7 @@ if __import__("sys").argv[1:] != ["--header"]:
 def write_header():
     """After running the preview program: face*.raw -> face*.png -> ../previews.h (served at /gallery/pv?i=N)."""
     from PIL import Image
-    import glob, io
+    import glob, io, zopfli.png  # venv/bin/pip install zopfli
     n = len(glob.glob("face*.raw"))
     arrays, table = [], []
     for i in range(n):
@@ -75,7 +75,8 @@ def write_header():
             v = b[2 * k] << 8 | b[2 * k + 1]
             px[k % 240, k // 240] = ((v >> 8) & 248 | v >> 13, (v >> 3) & 252 | (v >> 9) & 3, (v << 3) & 248 | (v >> 2) & 7)
         im.quantize(48, dither=Image.Dither.NONE).save(f"face{i}.png", optimize=True)  # palette: ~half the size
-        data = open(f"face{i}.png", "rb").read()
+        data = zopfli.png.optimize(open(f"face{i}.png", "rb").read(), num_iterations=30)  # a quarter smaller: flash is tight
+        open(f"face{i}.png", "wb").write(data)
         arrays.append(f"static const uint8_t PV{i}[] = {{{','.join(str(x) for x in data)}}};")
         table.append(f"{{PV{i}, sizeof(PV{i})}}")
     open("../previews.h", "w").write(
